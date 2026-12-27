@@ -12,7 +12,7 @@
  *
  * 发版流程：改了代码 → 改这里的 VERSION → 客户端首次访问即自动更新，无需用户强刷。
  */
-const VERSION = '58';
+const VERSION = '59';
 const CACHE_NAME = 'navore-os-v' + VERSION;
 
 self.addEventListener('install', (event) => {

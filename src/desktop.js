@@ -1,7 +1,7 @@
-import UserManager from './user-manager.js?v=58';
-import LockScreen from './lock-screen.js?v=58';
-import StorageService from './storage.js?v=58';
-import { Path } from './lib/index.js?v=58';
+import UserManager from './user-manager.js?v=59';
+import LockScreen from './lock-screen.js?v=59';
+import StorageService from './storage.js?v=59';
+import { Path } from './lib/index.js?v=59';
 
 /**
  * 把「相对于本文件（src/desktop.js）」的路径解析成绝对 URL。
@@ -512,32 +512,38 @@ class DesktopManager {
             let appDir = fs.children.find(c => c.name === 'application' && c.type === 'folder');
             if (!appDir) { appDir = { type: 'folder', name: 'application', children: [] }; fs.children.push(appDir); }
             if (!appDir.children) appDir.children = [];
-            for (const app of this.apps) {
-                if (!appDir.children.find(c => c.name === app.path)) {
-                    const appFolder = { type: 'folder', name: app.path, children: [{ type: 'folder', name: 'main', children: [] }] };
-                    try { const infoRes = await fetch(assetUrl(`../apps/${encodeURI(app.path)}/info.json`)); if (infoRes.ok) { const infoContent = await infoRes.text(); appFolder.children.push({ type: 'file', name: 'info.json', content: infoContent }); } else { appFolder.children.push({ type: 'file', name: 'info.json', content: JSON.stringify(app, null, 2) }); } } catch (e) { appFolder.children.push({ type: 'file', name: 'info.json', content: JSON.stringify(app, null, 2) }); }
-                    try { const iconRes = await fetch(assetUrl(`../apps/${encodeURI(app.path)}/icon.svg`)); if (iconRes.ok) { const iconContent = await iconRes.text(); appFolder.children.push({ type: 'file', name: 'icon.svg', content: iconContent }); } } catch (e) {}
-                    const mainFiles = ['index.html', 'style.css', 'app.js'];
-                    const mainFolder = appFolder.children.find(c => c.name === 'main');
-                    for (const mf of mainFiles) { try { const res = await fetch(assetUrl(`../apps/${encodeURI(app.path)}/main/${mf}`)); if (res.ok) { const content = await res.text(); mainFolder.children.push({ type: 'file', name: mf, content }); } } catch (e) {} }
-                    appDir.children.push(appFolder);
-                }
-            }
+            // 并行拉取各应用种子文件：静态托管（如 GitHub Pages）下串行 100+ 请求会让启动耗时数十秒
+            const missingApps = this.apps.filter(app => !appDir.children.find(c => c.name === app.path));
+            const mainFiles = ['index.html', 'style.css', 'app.js'];
+            const readText = (url) => fetch(url).then(r => r.ok ? r.text() : null).catch(() => null);
+            const appFolders = await Promise.all(missingApps.map(async (app) => {
+                const base = assetUrl(`../apps/${encodeURI(app.path)}/`);
+                const [infoText, iconText, ...mainTexts] = await Promise.all([
+                    readText(base + 'info.json'),
+                    readText(base + 'icon.svg'),
+                    ...mainFiles.map(mf => readText(base + 'main/' + mf))
+                ]);
+                const appFolder = { type: 'folder', name: app.path, children: [{ type: 'folder', name: 'main', children: [] }] };
+                appFolder.children.push({ type: 'file', name: 'info.json', content: infoText ?? JSON.stringify(app, null, 2) });
+                if (iconText !== null) appFolder.children.push({ type: 'file', name: 'icon.svg', content: iconText });
+                const mainFolder = appFolder.children.find(c => c.name === 'main');
+                mainFiles.forEach((mf, i) => { if (mainTexts[i] !== null) mainFolder.children.push({ type: 'file', name: mf, content: mainTexts[i] }); });
+                return appFolder;
+            }));
+            appFolders.forEach(f => appDir.children.push(f));
             let langDir = fs.children.find(c => c.name === 'languages' && c.type === 'folder');
             if (!langDir) { langDir = { type: 'folder', name: 'languages', children: [] }; fs.children.push(langDir); }
             if (!langDir.children) langDir.children = [];
             // 每次启动都尝试用磁盘最新文件刷新 /languages/*.json（保证文件管理器可见且内容最新；小文件开销可忽略）
             const langFiles = [{ file: 'cmn.json', path: assetUrl('../languages/cmn.json') }, { file: 'eng.json', path: assetUrl('../languages/eng.json') }, { file: 'jpn.json', path: assetUrl('../languages/jpn.json') }];
-            for (const lang of langFiles) {
-                try {
-                    const res = await fetch(lang.path);
-                    if (!res.ok) continue;
-                    const content = await res.text();
-                    const existing = langDir.children.find(c => c.name === lang.file);
-                    if (existing) existing.content = content;
-                    else langDir.children.push({ type: 'file', name: lang.file, content });
-                } catch (e) {}
-            }
+            const langContents = await Promise.all(langFiles.map(lang => readText(lang.path)));
+            langFiles.forEach((lang, i) => {
+                const content = langContents[i];
+                if (content === null) return;
+                const existing = langDir.children.find(c => c.name === lang.file);
+                if (existing) existing.content = content;
+                else langDir.children.push({ type: 'file', name: lang.file, content });
+            });
             const user = this.userManager.getCurrentUser();
             if (user) {
                 const username = user.username;
@@ -1151,7 +1157,7 @@ class DesktopManager {
      */
     appEntryUrl(appPath) {
         // 带缓存版本号：应用文件更新后不会被浏览器继续沿用旧缓存
-        return new URL(`../apps/${encodeURI(appPath)}/main/index.html`, import.meta.url).href + '?v=58';
+        return new URL(`../apps/${encodeURI(appPath)}/main/index.html`, import.meta.url).href + '?v=59';
     }
     /** srcdoc 里要用的 base：指向该应用的 main/ 目录 */
     appBaseUrl(appPath) {

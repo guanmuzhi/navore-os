@@ -1,7 +1,7 @@
-import WindowManager from './window-manager.js?v=57';
-import DesktopManager from './desktop.js?v=57';
-import UserManager from './user-manager.js?v=57';
-import LockScreen from './lock-screen.js?v=57';
+import WindowManager from './window-manager.js?v=58';
+import DesktopManager from './desktop.js?v=58';
+import UserManager from './user-manager.js?v=58';
+import LockScreen from './lock-screen.js?v=58';
 class BootManager {
     constructor(terminalClass) {
         this.terminalClass = terminalClass;

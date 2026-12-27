@@ -1,7 +1,7 @@
-import UserManager from './user-manager.js?v=57';
-import LockScreen from './lock-screen.js?v=57';
-import StorageService from './storage.js?v=57';
-import { Path } from './lib/index.js?v=57';
+import UserManager from './user-manager.js?v=58';
+import LockScreen from './lock-screen.js?v=58';
+import StorageService from './storage.js?v=58';
+import { Path } from './lib/index.js?v=58';
 
 /**
  * 把「相对于本文件（src/desktop.js）」的路径解析成绝对 URL。
@@ -656,12 +656,13 @@ class DesktopManager {
             let wp;
             if (typeof type === 'object' && type !== null) { wp = type; } else { wp = { type, value }; }
             const presets = { default: 'linear-gradient(135deg, #0c3547 0%, #0d7377 50%, #14a085 100%)', ocean: 'linear-gradient(135deg, #0c3547 0%, #0d7377 50%, #14a085 100%)', dark: '#0a0a0a', gradient: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', sunset: 'linear-gradient(135deg, #2c1810 0%, #c0392b 50%, #e67e22 100%)', forest: 'linear-gradient(135deg, #0d1f0d 0%, #1e4d2b 50%, #2d7a3e 100%)' };
-            // 壁纸统一用 repeat + cover，配合无缝桌面壁纸与背景位置偏移，
-            // 触屏/鼠标任意拖动都不会出现“边界”或露底。
-            desktop.style.backgroundRepeat = 'repeat';
+            // 桌面背景固定铺满视口：不循环、不随桌布拖动平移；
+            // 只有窗口与图标所在的桌布画布会移动。
+            desktop.style.backgroundRepeat = 'no-repeat';
             desktop.style.backgroundAttachment = 'scroll';
             desktop.style.backgroundColor = '#0b1a24';
             desktop.style.backgroundSize = 'cover';
+            desktop.style.backgroundPosition = 'center center';
             if (wp.type === 'solid' || wp.type === 'color') {
                 desktop.style.backgroundImage = 'none';
                 desktop.style.backgroundColor = wp.color || wp.value || '#0c3547';
@@ -691,13 +692,11 @@ class DesktopManager {
             this.applyWallpaperOffset();
         } catch (e) { console.warn('applyWallpaper failed:', e); }
     }
-    /** 桌布跟随视图平移：无边界无缝移动（百分比中心 + 平移像素） */
+    /** 背景固定居中，不随桌布平移（保留方法以兼容既有调用） */
     applyWallpaperOffset() {
         const desktop = this.desktopEl || document.getElementById('desktop');
         if (!desktop) return;
-        const x = Math.round(this.viewX || 0);
-        const y = Math.round(this.viewY || 0);
-        desktop.style.backgroundPosition = `calc(50% + ${x}px) calc(50% + ${y}px)`;
+        desktop.style.backgroundPosition = 'center center';
     }
     /** 等待当前所有窗口内的 iframe 完成加载（带超时兜底），供锁屏「点登录后再进入桌面」使用 */
     async waitForWindowFrames(timeout = 3500) {
@@ -934,7 +933,7 @@ class DesktopManager {
             this._panPointerId = null;
             desktop.classList.remove('panning');
             try { if (e && e.pointerId != null) desktop.releasePointerCapture(e.pointerId); } catch (_) {}
-            // 触屏松手后的轻微惯性滑动（无边界限制，背景无缝循环；限速避免极短 dt 放大成失控飞移）
+            // 触屏松手后的轻微惯性滑动（桌布画布无边界，桌面背景保持静止；限速避免极短 dt 放大成失控飞移）
             const clampV = v => Math.max(-12, Math.min(12, v));
             const fresh = performance.now() - (this._panLastT || 0) < 90;
             if (e && e.pointerType === 'touch' && fresh && (Math.abs(this._panVX) > 0.08 || Math.abs(this._panVY) > 0.08)) {
@@ -1152,7 +1151,7 @@ class DesktopManager {
      */
     appEntryUrl(appPath) {
         // 带缓存版本号：应用文件更新后不会被浏览器继续沿用旧缓存
-        return new URL(`../apps/${encodeURI(appPath)}/main/index.html`, import.meta.url).href + '?v=57';
+        return new URL(`../apps/${encodeURI(appPath)}/main/index.html`, import.meta.url).href + '?v=58';
     }
     /** srcdoc 里要用的 base：指向该应用的 main/ 目录 */
     appBaseUrl(appPath) {

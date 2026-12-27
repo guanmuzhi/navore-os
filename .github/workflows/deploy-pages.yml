@@ -1,0 +1,48 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout with Git LFS
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Verify offline model is expanded (not an LFS pointer)
+        run: |
+          test -s apps/agent.app/main/models/smollm2-135m/onnx/model_q4.onnx
+          head -c 8 apps/agent.app/main/models/smollm2-135m/onnx/model_q4.onnx | od -An -tx1
+      - name: Prepare static site
+        run: |
+          mkdir -p site
+          cp -a index.html favicon.svg style.css service-worker.js README.md assets apps languages lib examples site/
+          du -sh site
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

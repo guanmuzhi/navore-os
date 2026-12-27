@@ -354,9 +354,9 @@ myapp.app
 python3 server.py --port 8765
 
 # 修改代码后同步提升版本号（所有 ?v= 与 SW VERSION）
-# 例如 55 → 56：
-grep -rl '?v=55' src index.html | xargs sed -i 's/?v=55/?v=57/g'
-sed -i "s/const VERSION = '55'/const VERSION = '57'/" service-worker.js
+# 例如 57 → 58：
+grep -rl '?v=57' src index.html | xargs sed -i 's/?v=57/?v=58/g'
+sed -i "s/const VERSION = '57'/const VERSION = '58'/" service-worker.js
 
 # 发布为在线应用
 node /root/.codebuddy/skills/sites/scripts/publish.js \
@@ -396,3 +396,10 @@ Service Worker 缓存了旧模块。确认 `service-worker.js` 的 `VERSION` 与
 - 选择有密码用户不弹窗，直接切换主密码输入区；校验通过且目标用户的桌面、窗口全部加载完成后才进入桌面，切换过程不可见。
 - 文件访问由「仅个人目录」改为「可浏览全盘 + 他人目录密码授权」，授权缓存按登录用户隔离。
 - AI 助手新增网页本地离线小模型 SmolLM2-135M-Instruct（q4，约 174 MB），模型与 Transformers.js / ONNX Runtime WASM 全部随源码包内置。
+
+## v58 更新
+
+- 桌面背景改为 `no-repeat + cover + center center`，固定铺满视口，不再循环平铺，也不再随桌布拖动平移；只有窗口与图标画布在桌布上移动。
+- AI 助手本地小模型入口前置并强化：顶栏「本地小模型」按钮（绿色状态点）与欢迎卡片快捷入口；运行路线改为**优先 WebGPU → 失败自动降级 WASM CPU → 两者均失败明确提示不支持并切回云端 API**。
+- 修复「新增配置」沿用当前配置的问题：新增配置现在始终创建全新空白配置（默认参数、无 API Key / Base-URL / 模型 ID / 系统提示词）；需要沿用旧配置请使用「复制当前配置」。
+- 发布到 GitHub 仓库 `guanmuzhi/navore-os`，通过 GitHub Actions 拉取 Git LFS 模型权重并部署 GitHub Pages。

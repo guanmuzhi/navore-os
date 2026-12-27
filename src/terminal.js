@@ -1,12 +1,12 @@
-import UserManager from './user-manager.js?v=57';
-import FileSystem from './file-system.js?v=57';
-import ViEditor from './vi-editor.js?v=57';
-import AppManager from './app-manager.js?v=57';
-import { Path, FSEdit } from './lib/index.js?v=57';
+import UserManager from './user-manager.js?v=58';
+import FileSystem from './file-system.js?v=58';
+import ViEditor from './vi-editor.js?v=58';
+import AppManager from './app-manager.js?v=58';
+import { Path, FSEdit } from './lib/index.js?v=58';
 import {
     buildCommandTable, resolveAlias, printCommandHelp, printFullHelp,
     splitCommandLine, tokenize, allCommandNames, _T, LANGS,
-} from './terminal/commands.js?v=57';
+} from './terminal/commands.js?v=58';
 
 /* 把「相对于本文件（src/terminal.js）」的路径解析成绝对 URL（fetch 按文档 base 解析，基准与本模块不同） */
 const assetUrl = (rel) => new URL(rel, import.meta.url).href;

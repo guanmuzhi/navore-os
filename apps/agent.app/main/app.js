@@ -100,7 +100,7 @@ function saveFormToActiveConfig(fullCfg){const cfg=getActiveConfig(fullCfg);if(!
 function populateConfigForm(cfg){if(localModeToggle)localModeToggle.checked=!!cfg.localMode;updateLocalModeUI(!!cfg.localMode);baseUrlInput.value=cfg.baseUrl;apiKeyInput.value=cfg.apiKey;modelIdInput.value=cfg.model;tempInput.value=cfg.temp;maxCtxLenInput.value=cfg.maxCtx;streamToggle.checked=cfg.stream;optFile.checked=cfg.media.file;optImage.checked=cfg.media.image;optVideo.checked=cfg.media.video;toolCallingEnabled.checked=cfg.toolCallingEnabled;maxToolRoundsInput.value=cfg.maxToolRounds;autoExecuteTools.checked=cfg.autoExecuteTools;configNoteInput.value=cfg.note||'';systemPromptInput.value=cfg.systemPrompt||'';systemPromptInput.placeholder=buildDefaultSystemPrompt(cfg.toolCallingEnabled).slice(0,200)+'…';[configNoteInput,baseUrlInput,apiKeyInput,modelIdInput,tempInput,maxCtxLenInput,systemPromptInput].forEach(el=>{el.readOnly=false;el.style.opacity='';});streamToggle.disabled=false;optFile.disabled=false;optImage.disabled=false;optVideo.disabled=false;toolCallingEnabled.disabled=false;autoExecuteTools.disabled=false;updateConfigActionButtons(cfg.id);}
 function updateConfigActionButtons(id){copyConfigBtn.style.display='';renameConfigBtn.style.display='';delConfigBtn.style.display='';}
 function updateTopBar(){const titleEl=document.getElementById('topConvTitle');const subEl=document.getElementById('topConfigSub');if(!titleEl||!subEl)return;const conv=getCurrentConv();const full=loadConfig();const cfg=getActiveConfig(full);titleEl.textContent=conv?conv.title:t('ai_chat');subEl.textContent=cfg?(cfg.localMode?'本地模型 · SmolLM2-135M':cfg.name):'';}
-async function createNewConfig(){const full=loadConfig();const cur=getActiveConfig(full);const id='cfg_'+Date.now();const base=cur?JSON.parse(JSON.stringify(cur)):makeEmptyConfig(id,t('new_config_name'));base.id=id;base.name=(cur?cur.name+' '+t('config_copy_suffix'):t('new_config_name'));const name=await Dlg.showPrompt(t('new_config_name_prompt'),base.name);if(!name?.trim())return;base.name=name.trim();base.note='';full.configs.push(base);full.activeConfigId=id;saveConfig(full);renderConfigSelect(full);populateConfigForm(base);}
+async function createNewConfig(){const full=loadConfig();const id='cfg_'+Date.now()+'_'+Math.floor(Math.random()*1000);const base=makeEmptyConfig(id,t('new_config_name'));const name=await Dlg.showPrompt(t('new_config_name_prompt'),base.name);if(!name?.trim())return;base.name=name.trim();full.configs.push(base);full.activeConfigId=id;saveConfig(full);renderConfigSelect(full);populateConfigForm(base);updateTopBar();}
 function copyActiveConfig(){const full=loadConfig();const cur=getActiveConfig(full);if(!cur){return;}const id='cfg_'+Date.now();const copy=JSON.parse(JSON.stringify(cur));copy.id=id;copy.name=cur.name+' '+t('config_copy_suffix');copy.note='';full.configs.push(copy);full.activeConfigId=id;saveConfig(full);renderConfigSelect(full);populateConfigForm(copy);}
 async function renameActiveConfig(){const full=loadConfig();const cur=getActiveConfig(full);if(!cur){return;}const name=await Dlg.showPrompt(t('rename_config_prompt'),cur.name);if(name&&name.trim()){cur.name=name.trim();saveConfig(full);renderConfigSelect(full);updateTopBar();}}
 async function deleteActiveConfig(){const full=loadConfig();const idx=full.configs.findIndex(c=>c.id===full.activeConfigId);if(idx===-1)return;if(full.configs.length<=1){await Dlg.showAlert(t('keep_one_config'));return;}if(!(await Dlg.showConfirm(fmt('confirm_delete_config',{name:full.configs[idx].name}))))return;full.configs.splice(idx,1);full.activeConfigId=full.configs[Math.min(idx,full.configs.length-1)].id;saveConfig(full);const cfg=getActiveConfig(full);renderConfigSelect(full);populateConfigForm(cfg);}
@@ -118,7 +118,7 @@ mediaBtns.forEach(btn=>{btn.onclick=()=>{const typeKey=btn.dataset.type;pendingU
 filePicker.addEventListener('change',async ()=>{const files=filePicker.files;if(!files||files.length===0)return;const typeKey=pendingUploadType||'file';pendingUploadType=null;for(const file of files){await uploadAndAttach(file,typeKey);}filePicker.value='';});
 async function uploadAndAttach(file,typeKey){const placeholder={__placeholder:true,name:file.name,size:file.size,uploadPct:0};pendingAttachments.push(placeholder);renderAttachUI();try{const url=await uploadToTempfile(file,(pct)=>{placeholder.uploadPct=pct;renderAttachUI();});const urlObj={url};let payloadItem;if(typeKey==="image"){payloadItem={type:"image_url",image_url:urlObj,__name:file.name};}else if(typeKey==="video"){payloadItem={type:"video_url",video_url:urlObj,__name:file.name};}else{payloadItem={type:"file_url",file_url:urlObj,__name:file.name};}const idx=pendingAttachments.indexOf(placeholder);if(idx!==-1)pendingAttachments[idx]=payloadItem;else pendingAttachments.push(payloadItem);}catch(err){const idx=pendingAttachments.indexOf(placeholder);if(idx!==-1)pendingAttachments.splice(idx,1);Dlg.showAlert(t('upload_failed')+': '+err.message);}renderAttachUI();}
 async function uploadToTempfile(file,onProgress){const formData=new FormData();formData.append('files',file,file.name);formData.append('expiryHours','24');return await new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST','https://tempfile.org/api/upload/local',true);xhr.withCredentials=false;xhr.upload.onprogress=(e)=>{if(e.lengthComputable&&onProgress)onProgress((e.loaded/e.total)*100);};xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300){try{const res=JSON.parse(xhr.responseText);if(res.success&&res.files&&res.files.length>0){const rawUrl=res.files[0].url;const directUrl=rawUrl.endsWith('/')?rawUrl+'download':(rawUrl.endsWith('/download')?rawUrl:rawUrl.replace(/\/$/,'')+'/download');resolve(directUrl);}else{reject(new Error(res.message||'Upload failed'));}}catch(e){reject(new Error('Invalid response'));}}else{reject(new Error('HTTP '+xhr.status));}};xhr.onerror=()=>reject(new Error('Network error'));xhr.send(formData);});}
-function renderWelcomeCard(){const wrap=document.createElement('div');wrap.className='welcome-card';const qs=[t('welcome_q1'),t('welcome_q2'),t('welcome_q3'),t('welcome_q4')];wrap.innerHTML=`<div class="welcome-logo">navore <span>AI</span></div><div class="welcome-title">${escapeHtml(t('welcome_title'))}</div><div class="welcome-desc">${escapeHtml(t('welcome_desc'))}</div><div class="welcome-prompts">${qs.map(q=>`<button type="button" class="welcome-prompt">${escapeHtml(q)}</button>`).join('')}</div>`;wrap.querySelectorAll('.welcome-prompt').forEach(b=>b.addEventListener('click',()=>{userInput.value=b.textContent;userInput.focus();}));chatBox.appendChild(wrap);}
+function renderWelcomeCard(){const wrap=document.createElement('div');wrap.className='welcome-card';const qs=[t('welcome_q1'),t('welcome_q2'),t('welcome_q3'),t('welcome_q4')];let localOn=false;try{localOn=!!getActiveConfig(loadConfig()).localMode;}catch(e){}wrap.innerHTML=`<div class="welcome-logo">navore <span>AI</span></div><div class="welcome-title">${escapeHtml(t('welcome_title'))}</div><div class="welcome-desc">${escapeHtml(t('welcome_desc'))}</div><button type="button" class="welcome-local${localOn?' active':''}" id="welcomeLocalBtn">${localOn?'✓ 已启用':'⚡'} 网页本地小模型 · SmolLM2-135M（离线，优先 WebGPU / 自动降级 WASM）</button><div class="welcome-prompts">${qs.map(q=>`<button type="button" class="welcome-prompt">${escapeHtml(q)}</button>`).join('')}</div>`;const wl=wrap.querySelector('#welcomeLocalBtn');if(wl)wl.addEventListener('click',()=>toggleLocalMode());wrap.querySelectorAll('.welcome-prompt').forEach(b=>b.addEventListener('click',()=>{userInput.value=b.textContent;userInput.focus();}));chatBox.appendChild(wrap);}
 function renderChat(history){chatBox.innerHTML="";if(!history||history.length===0){renderWelcomeCard();scrollBottom();return;}history.forEach(item=>{appendMessageDom(item,false);});scrollBottom();}
 function renderToolCalls(container,toolCalls){container.innerHTML="";(toolCalls||[]).forEach(tc=>{const fn=tc.function||{};let argsStr=fn.arguments||'';try{argsStr=JSON.stringify(JSON.parse(fn.arguments||'{}'),null,2);}catch(e){}const div=document.createElement('div');div.className="tool-call";const resultHtml=(tc.result!==undefined&&tc.result!==null)?`<div class="tool-call-result">→ ${escapeHtml(typeof tc.result==='string'?tc.result:JSON.stringify(tc.result))}</div>`:'';div.innerHTML=`<div class="tool-call-head"><span title="tools" aria-hidden="true" style="display:inline-block;width:14px;height:14px;vertical-align:middle;margin-right:4px;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--primary-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span><b>${escapeHtml(fn.name||'')}</b>(${escapeHtml(argsStr)})</div>${resultHtml}`;container.appendChild(div);});}
 function appendMessageDom(msg,isTemp=false){const wrap=document.createElement('div');wrap.className=`msg-item ${msg.role==='user'?'msg-user':'msg-assist'}`;if(isTemp)wrap.dataset.temp="1";let html='<div class="msg-bubble">';if(msg.role==='assistant'){const hasReasoning=!!(msg.reasoning||'').trim();html+=`<div class="reasoning-box" style="${hasReasoning?'':'display:none;'}"><div class="reasoning-toggle" onclick="const r=this.nextElementSibling;r.classList.toggle('open');this.textContent=r.classList.contains('open')?'${t('hide_reasoning')}':'${t('show_reasoning')}';">${t('show_reasoning')}</div><div class="reasoning-text ${hasReasoning?'open':''}">${md.renderInline(msg.reasoning||'')}</div></div>`;html+=`<div class="tool-calls"></div>`;html+=`<div class="answer-text">${md.render(msg.content||'')}</div>`;html+=buildAssistantMetaHtml(msg);html+=`<div class="ai-disclaimer">${t('ai_disclaimer')}</div>`;}else if(msg.role==='tool'){html+=`<div class="tool-result"><span class="tool-result-name"><span title="tool" aria-hidden="true" style="display:inline-block;width:14px;height:14px;vertical-align:middle;margin-right:4px;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--primary-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span>${escapeHtml(msg.name||t('tool'))}</span><div class="tool-result-body">${md.render(msg.content||'')}</div></div>`;}else{if(Array.isArray(msg.content)){const textPart=msg.content.find(x=>x.type==="text");const htmlAttachments=msg.content.filter(x=>x&&(x.type==='image_url'||x.type==='video_url'||x.type==='file_url')).map(x=>{let typeLabel='file',url='';if(x.type==='image_url'){typeLabel='image';url=x.image_url&&x.image_url.url?x.image_url.url:'';}else if(x.type==='video_url'){typeLabel='video';url=x.video_url&&x.video_url.url?x.video_url.url:'';}else{typeLabel='file';url=x.file_url&&x.file_url.url?x.file_url.url:'';}let name=x.__name;if(!name){const parts=url.split('/').filter(Boolean);name=parts.length>=2?parts[parts.length-2]:(parts.pop()||typeLabel);name=decodeURIComponent(name).replace(/\/download$/,'');}const iconSvg=typeLabel==='image'?'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#9b59b6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>':typeLabel==='video'?'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#e67e22" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M22 8l-6 4 6 4V8z"/></svg>':'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';return `<span class="attach-inline"><span aria-hidden="true" style="display:inline-block;width:14px;height:14px;vertical-align:middle;margin-right:4px;">${iconSvg}</span><a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:var(--primary-color);text-decoration:none;">${escapeHtml(name)}</a></span>`;}).join('');html+=(textPart?md.renderInline(textPart.text):'')+'<div class="attachments-line">'+htmlAttachments+'</div>';}else{html+=md.renderInline(msg.content);}}html+='</div>';wrap.innerHTML=html;chatBox.appendChild(wrap);if(msg.role==='assistant'&&msg.tool_calls&&msg.tool_calls.length){renderToolCalls(wrap.querySelector('.tool-calls'),msg.tool_calls);}scrollBottom();return wrap;}
@@ -292,7 +292,9 @@ toolCallingEnabled.addEventListener('change',()=>{systemPromptInput.placeholder=
 [streamToggle,optFile,optImage,optVideo,autoExecuteTools,webSearchEnabled].forEach(el=>{el.addEventListener('change',triggerAutoSave);});
 maxToolRoundsInput.addEventListener('input',triggerAutoSave);maxToolRoundsInput.addEventListener('change',triggerAutoSave);
 toolResultModal.onclick=e=>{if(e.target===toolResultModal&&toolResultCancel)toolResultCancel();};
-if(localModelBtn)localModelBtn.onclick=()=>{const full=loadConfig();const cfg=getActiveConfig(full);cfg.localMode=!cfg.localMode;saveConfig(full);updateLocalModeUI(cfg.localMode);if(localModelStatus&&cfg.localMode&&!_localGen)setLocalStatus('已选择本地离线模型 SmolLM2-135M-Instruct；首次提问会加载约 174 MB 权重，之后离线可用。');};
+function toggleLocalMode(force){const full=loadConfig();const cfg=getActiveConfig(full);cfg.localMode=(typeof force==='boolean')?force:!cfg.localMode;saveConfig(full);updateLocalModeUI(cfg.localMode);if(localModelStatus&&cfg.localMode&&!_localGen)setLocalStatus('已选择本地离线模型 SmolLM2-135M-Instruct；首次提问会加载约 174 MB 权重，优先 WebGPU，失败自动降级 WASM，离线可用。');const wl=document.getElementById('welcomeLocalBtn');if(wl){wl.classList.toggle('active',!!cfg.localMode);wl.textContent=(cfg.localMode?'✓ 已启用':'⚡')+' 网页本地小模型 · SmolLM2-135M（离线，优先 WebGPU / 自动降级 WASM）';}}
+if(localModelBtn)localModelBtn.onclick=()=>toggleLocalMode();
+if(localModeToggle)localModeToggle.addEventListener('change',()=>toggleLocalMode(localModeToggle.checked));
 userInput.addEventListener('keydown',e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage();}});
 // 聊天里的链接改到「内部浏览器」打开：应用沙箱没有 allow-popups，
 // target=_blank 会被直接掐掉，点了没反应。
@@ -311,7 +313,8 @@ function setLocalStatus(msg) { if (localModelStatus) localModelStatus.textConten
 function updateLocalModeUI(on) {
     if (localModelBtn) localModelBtn.classList.toggle('active', !!on);
     if (localModeToggle) localModeToggle.checked = !!on;
-    if (localModelStatus && _localGen) setLocalStatus(`本地模型已就绪（${_localDevice === 'webgpu' ? 'WebGPU' : 'WASM CPU'} · SmolLM2-135M-Instruct q4）`);
+    if (localModelStatus && _localGen) setLocalStatus(`本地模型已就绪（${_localDevice === 'webgpu' ? 'WebGPU 加速' : 'WASM CPU'} · SmolLM2-135M-Instruct q4）`);
+    if (localModelBtn) localModelBtn.title = _localGen ? `本地模型已就绪 · ${_localDevice === 'webgpu' ? 'WebGPU 加速' : 'WASM CPU'}（点击关闭）` : '切换网页本地离线小模型（SmolLM2-135M · 优先 WebGPU，自动降级 WASM）';
     updateTopBar();
 }
 async function loadLocalGenerator(onProgress) {
@@ -326,20 +329,40 @@ async function loadLocalGenerator(onProgress) {
         env.useBrowserCache = false;
         env.backends.onnx.wasm.wasmPaths = new URL(LOCAL_WASM_PATH, document.baseURI).href;
         env.backends.onnx.wasm.numThreads = 1;
-        let device = 'wasm';
-        try { if (navigator.gpu && await navigator.gpu.requestAdapter()) device = 'webgpu'; } catch (e) {}
-        _localDevice = device;
-        const gen = await _tfLib.pipeline('text-generation', LOCAL_MODEL_PATH, {
-            dtype: 'q4',
-            device,
-            progress_callback: (p) => { if (onProgress) onProgress(p); }
-        });
-        _localGen = gen;
-        setLocalStatus(`本地模型已就绪（${device === 'webgpu' ? 'WebGPU' : 'WASM CPU'} · SmolLM2-135M-Instruct q4）`);
-        return gen;
+        const failures = [];
+        const tryDevice = async (device, label) => {
+            setLocalStatus(label);
+            const gen = await _tfLib.pipeline('text-generation', LOCAL_MODEL_PATH, {
+                dtype: 'q4', device,
+                progress_callback: (p) => { if (onProgress) onProgress(p); }
+            });
+            _localDevice = device;
+            _localGen = gen;
+            setLocalStatus(`本地模型已就绪（${device === 'webgpu' ? 'WebGPU 加速' : 'WASM CPU'} · SmolLM2-135M-Instruct q4）`);
+            return gen;
+        };
+        // 回退路线：优先 WebGPU → 失败自动降级 WASM → 均失败明确提示不支持
+        let webgpuAvailable = false;
+        try { webgpuAvailable = !!(navigator.gpu && await navigator.gpu.requestAdapter()); }
+        catch (e) { failures.push('WebGPU 检测: ' + (e && e.message ? e.message : e)); }
+        if (webgpuAvailable) {
+            try { return await tryDevice('webgpu', '正在优先尝试 WebGPU 加速加载本地模型…'); }
+            catch (e) { failures.push('WebGPU: ' + (e && e.message ? e.message : e)); console.warn('WebGPU 本地模型失败，自动降级 WASM:', e); }
+        }
+        try {
+            return await tryDevice('wasm', webgpuAvailable ? 'WebGPU 不可用，正在自动降级到 WASM CPU…' : '正在以 WASM CPU 加载本地模型…');
+        } catch (e) {
+            failures.push('WASM: ' + (e && e.message ? e.message : e));
+            console.error('本地模型加载失败:', e);
+            _localDevice = 'unsupported';
+            setLocalStatus('当前浏览器不支持本地小模型运行：WebGPU 与 WASM 均加载失败，请更换现代浏览器或改用云端 API。');
+            const err = new Error('当前浏览器不支持本地小模型运行（需要 WebGPU 或 WebAssembly SIMD）。' + failures.join('；'));
+            err.unsupported = true;
+            throw err;
+        }
     })();
     try { return await _localLoading; }
-    catch (e) { _localLoading = null; setLocalStatus('本地模型加载失败：' + (e && e.message ? e.message : e)); throw e; }
+    catch (e) { _localLoading = null; if (!e || !e.unsupported) setLocalStatus('本地模型加载失败：' + (e && e.message ? e.message : e)); throw e; }
 }
 function buildLocalPrompt(conv, cfg) {
     const sys = 'You are a concise, helpful AI assistant running offline inside navore OS. Answer briefly and clearly.';
@@ -417,7 +440,12 @@ async function sendLocalMessage(textRaw) {
         refreshAssistantMeta(tempAi, assistantMsg);
     } catch (err) {
         if (progressEl) progressEl.remove();
-        appendNote('本地模型运行失败：' + (err && err.message ? err.message : err));
+        if (err && err.unsupported) {
+            toggleLocalMode(false);
+            if (Dlg && Dlg.showAlert) Dlg.showAlert('当前浏览器不支持本地小模型运行（WebGPU 与 WASM 均加载失败），已切回云端 API 配置。');
+        } else {
+            appendNote('本地模型运行失败：' + (err && err.message ? err.message : err));
+        }
         removeTempDoms(); console.error(err);
     } finally { resetBusy(); }
 }

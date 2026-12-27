@@ -1,5 +1,5 @@
-import UserManager from './user-manager.js?v=57';
-import StorageService from './storage.js?v=57';
+import UserManager from './user-manager.js?v=58';
+import StorageService from './storage.js?v=58';
 /**
  * LockScreen · v1.7
  *  - 壁纸：本地 assets/lock-wallpaper.jpg（离线可靠，不再依赖远程 Bing 接口），

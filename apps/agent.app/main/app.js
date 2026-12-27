@@ -326,7 +326,7 @@ async function loadLocalGenerator(onProgress) {
         const env = _tfLib.env;
         env.allowRemoteModels = false;
         env.allowLocalModels = true;
-        env.useBrowserCache = false;
+        env.useBrowserCache = true; // 缓存 182 MB 权重，避免每次打开重复下载
         env.backends.onnx.wasm.wasmPaths = new URL(LOCAL_WASM_PATH, document.baseURI).href;
         env.backends.onnx.wasm.numThreads = 1;
         const failures = [];

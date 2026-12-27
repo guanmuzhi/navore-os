@@ -1,5 +1,5 @@
-import StorageService from './storage.js?v=59';
-import { Path as PathUtil } from './lib/index.js?v=59';
+import StorageService from './storage.js?v=60';
+import { Path as PathUtil } from './lib/index.js?v=60';
 const CURRENT_DIR_KEY = 'web-terminal-os-cwd';
 // System directories that are read-only for all users
 const SYSTEM_PATHS = ['/application', '/languages'];

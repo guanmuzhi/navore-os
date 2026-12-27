@@ -1,5 +1,5 @@
-import UserManager from './user-manager.js?v=59';
-import StorageService from './storage.js?v=59';
+import UserManager from './user-manager.js?v=60';
+import StorageService from './storage.js?v=60';
 
 // 【零重复代码 SVG 图标】
 // 所有图标源文件统一在 /apps/icons/*.svg，通过 window.WebOS.Lib.Icons 读取并缓存。

@@ -1,7 +1,7 @@
-import UserManager from './user-manager.js?v=59';
-import LockScreen from './lock-screen.js?v=59';
-import StorageService from './storage.js?v=59';
-import { Path } from './lib/index.js?v=59';
+import UserManager from './user-manager.js?v=60';
+import LockScreen from './lock-screen.js?v=60';
+import StorageService from './storage.js?v=60';
+import { Path } from './lib/index.js?v=60';
 
 /**
  * 把「相对于本文件（src/desktop.js）」的路径解析成绝对 URL。
@@ -1157,7 +1157,7 @@ class DesktopManager {
      */
     appEntryUrl(appPath) {
         // 带缓存版本号：应用文件更新后不会被浏览器继续沿用旧缓存
-        return new URL(`../apps/${encodeURI(appPath)}/main/index.html`, import.meta.url).href + '?v=59';
+        return new URL(`../apps/${encodeURI(appPath)}/main/index.html`, import.meta.url).href + '?v=60';
     }
     /** srcdoc 里要用的 base：指向该应用的 main/ 目录 */
     appBaseUrl(appPath) {

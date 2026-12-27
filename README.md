@@ -354,9 +354,9 @@ myapp.app
 python3 server.py --port 8765
 
 # 修改代码后同步提升版本号（所有 ?v= 与 SW VERSION）
-# 例如 58 → 59：
-grep -rl '?v=58' src index.html | xargs sed -i 's/?v=58/?v=59/g'
-sed -i "s/const VERSION = '58'/const VERSION = '59'/" service-worker.js
+# 例如 59 → 60：
+grep -rl '?v=59' src index.html | xargs sed -i 's/?v=59/?v=60/g'
+sed -i "s/const VERSION = '59'/const VERSION = '60'/" service-worker.js
 
 # 发布为在线应用
 node /root/.codebuddy/skills/sites/scripts/publish.js \
@@ -404,3 +404,4 @@ Service Worker 缓存了旧模块。确认 `service-worker.js` 的 `VERSION` 与
 - 修复「新增配置」沿用当前配置的问题：新增配置现在始终创建全新空白配置（默认参数、无 API Key / Base-URL / 模型 ID / 系统提示词）；需要沿用旧配置请使用「复制当前配置」。
 - 发布到 GitHub 仓库 `guanmuzhi/navore-os`，通过 GitHub Actions 拉取 Git LFS 模型权重并部署 GitHub Pages。
 - v59：并行为系统目录种子数据拉取应用与语言文件，解决 GitHub Pages 等静态托管下启动需数十秒的问题。
+- v60：开启浏览器 Cache API 缓存本地模型权重，首次加载后无需重复下载 182 MB 推理文件。

@@ -292,7 +292,7 @@ toolCallingEnabled.addEventListener('change',()=>{systemPromptInput.placeholder=
 [streamToggle,optFile,optImage,optVideo,autoExecuteTools,webSearchEnabled].forEach(el=>{el.addEventListener('change',triggerAutoSave);});
 maxToolRoundsInput.addEventListener('input',triggerAutoSave);maxToolRoundsInput.addEventListener('change',triggerAutoSave);
 toolResultModal.onclick=e=>{if(e.target===toolResultModal&&toolResultCancel)toolResultCancel();};
-if(localModelBtn)localModelBtn.onclick=()=>{const full=loadConfig();const cfg=getActiveConfig(full);cfg.localMode=!cfg.localMode;saveConfig(full);updateLocalModeUI(cfg.localMode);if(cfg.localMode)Dlg.showAlert('已切换为本地离线模型 SmolLM2-135M-Instruct（无需 API Key，首次提问会加载约 174 MB 权重）');};
+if(localModelBtn)localModelBtn.onclick=()=>{const full=loadConfig();const cfg=getActiveConfig(full);cfg.localMode=!cfg.localMode;saveConfig(full);updateLocalModeUI(cfg.localMode);if(localModelStatus&&cfg.localMode&&!_localGen)setLocalStatus('已选择本地离线模型 SmolLM2-135M-Instruct；首次提问会加载约 174 MB 权重，之后离线可用。');};
 userInput.addEventListener('keydown',e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage();}});
 // 聊天里的链接改到「内部浏览器」打开：应用沙箱没有 allow-popups，
 // target=_blank 会被直接掐掉，点了没反应。
@@ -324,7 +324,7 @@ async function loadLocalGenerator(onProgress) {
         env.allowRemoteModels = false;
         env.allowLocalModels = true;
         env.useBrowserCache = false;
-        env.backends.onnx.wasm.wasmPaths = LOCAL_WASM_PATH;
+        env.backends.onnx.wasm.wasmPaths = new URL(LOCAL_WASM_PATH, document.baseURI).href;
         env.backends.onnx.wasm.numThreads = 1;
         let device = 'wasm';
         try { if (navigator.gpu && await navigator.gpu.requestAdapter()) device = 'webgpu'; } catch (e) {}
@@ -342,7 +342,7 @@ async function loadLocalGenerator(onProgress) {
     catch (e) { _localLoading = null; setLocalStatus('本地模型加载失败：' + (e && e.message ? e.message : e)); throw e; }
 }
 function buildLocalPrompt(conv, cfg) {
-    const sys = '你是 navore OS 中的离线 AI 助手，请用简洁、准确、友好的语言回答用户问题。';
+    const sys = 'You are a concise, helpful AI assistant running offline inside navore OS. Answer briefly and clearly.';
     const msgs = [{ role: 'system', content: sys }];
     const recent = (conv.history || []).slice(-Math.max(2, (cfg.maxCtx || 5) * 2));
     recent.forEach(m => {
@@ -398,16 +398,14 @@ async function sendLocalMessage(textRaw) {
             skip_prompt: true, skip_special_tokens: true,
             callback_function: (txt) => {
                 if (!txt) return;
-                if (aDom.textContent === '思考中…') buf = '';
                 buf += txt;
                 aDom.innerHTML = md.render(buf);
                 scrollBottom();
             }
         });
         await gen(prompt, {
-            max_new_tokens: 160, do_sample: true,
-            temperature: Number(cfg.temp) || 0.7, top_p: 0.9,
-            repetition_penalty: 1.1, streamer
+            max_new_tokens: 96, do_sample: false,
+            repetition_penalty: 1.15, streamer
         });
         buf = buf.trim();
         const assistantMsg = {
@@ -419,7 +417,7 @@ async function sendLocalMessage(textRaw) {
         refreshAssistantMeta(tempAi, assistantMsg);
     } catch (err) {
         if (progressEl) progressEl.remove();
-        await Dlg.showAlert('本地模型运行失败：' + (err && err.message ? err.message : err));
+        appendNote('本地模型运行失败：' + (err && err.message ? err.message : err));
         removeTempDoms(); console.error(err);
     } finally { resetBusy(); }
 }

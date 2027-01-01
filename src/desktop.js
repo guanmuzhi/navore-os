@@ -1,7 +1,7 @@
-import UserManager from './user-manager.js?v=60';
-import LockScreen from './lock-screen.js?v=60';
-import StorageService from './storage.js?v=60';
-import { Path } from './lib/index.js?v=60';
+import UserManager from './user-manager.js?v=61';
+import LockScreen from './lock-screen.js?v=61';
+import StorageService from './storage.js?v=61';
+import { Path } from './lib/index.js?v=61';
 
 /**
  * 把「相对于本文件（src/desktop.js）」的路径解析成绝对 URL。
@@ -15,6 +15,9 @@ const assetUrl = (rel) => new URL(rel, import.meta.url).href;
 const DEFAULT_WINDOW_ICON = 'data:image/svg+xml;utf8,' + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ecf0f1" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>'
 );
+
+/* 不再内置桌面壁纸：无自定义壁纸时使用默认渐变（锁屏壁纸保留在 assets/lock-wallpaper.jpg） */
+const DEFAULT_DESKTOP_GRADIENT = 'linear-gradient(135deg, #0c3547 0%, #0d7377 50%, #14a085 100%)';
 
 class DesktopManager {
     constructor(options = {}) {
@@ -643,7 +646,7 @@ class DesktopManager {
             }
         } catch (e) {}
         if (data) this.applyWallpaper(data);
-        else this.applyWallpaper({ type: 'image', value: assetUrl('../assets/desktop-wallpaper.jpg'), seamless: true });
+        else this.applyWallpaper({ type: 'gradient', value: DEFAULT_DESKTOP_GRADIENT });
     }
     saveWallpaperToFS(wp) {
         try {
@@ -686,15 +689,15 @@ class DesktopManager {
             else if (wp.type === 'image') {
                 const data = wp.data || wp.value;
                 if (data) desktop.style.backgroundImage = `url("${data}")`;
-                else desktop.style.backgroundImage = `url("${assetUrl('../assets/desktop-wallpaper.jpg')}")`;
+                else desktop.style.backgroundImage = DEFAULT_DESKTOP_GRADIENT;
             }
             else if (wp.type === 'video') {
                 const data = wp.data || wp.value;
                 if (video && data) { desktop.style.backgroundImage = 'none'; desktop.style.backgroundColor = '#000'; video.src = data; video.classList.add('active'); video.play().catch(() => {}); }
-                else desktop.style.backgroundImage = `url("${assetUrl('../assets/desktop-wallpaper.jpg')}")`;
+                else desktop.style.backgroundImage = DEFAULT_DESKTOP_GRADIENT;
             }
             else if (presets[wp.type]) desktop.style.backgroundImage = presets[wp.type];
-            else desktop.style.backgroundImage = `url("${assetUrl('../assets/desktop-wallpaper.jpg')}")`;
+            else desktop.style.backgroundImage = DEFAULT_DESKTOP_GRADIENT;
             this.applyWallpaperOffset();
         } catch (e) { console.warn('applyWallpaper failed:', e); }
     }
@@ -1157,7 +1160,7 @@ class DesktopManager {
      */
     appEntryUrl(appPath) {
         // 带缓存版本号：应用文件更新后不会被浏览器继续沿用旧缓存
-        return new URL(`../apps/${encodeURI(appPath)}/main/index.html`, import.meta.url).href + '?v=60';
+        return new URL(`../apps/${encodeURI(appPath)}/main/index.html`, import.meta.url).href + '?v=61';
     }
     /** srcdoc 里要用的 base：指向该应用的 main/ 目录 */
     appBaseUrl(appPath) {

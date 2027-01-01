@@ -40,8 +40,20 @@
         </div>
 
         <div class="section-title">运行方式</div>
-        <div class="check-row"><input type="checkbox" id="localModeToggle"><label for="localModeToggle">使用网页本地小模型（SmolLM2-135M-Instruct · 离线运行）</label></div>
-        <div class="form-hint" id="localModelStatus">模型已随源码包内置，首次启用需加载约 174 MB 权重；离线可用，无需 API Key。本地小模型仅支持纯文本对话，工具调用请使用云端 API。</div>
+        <div class="check-row"><input type="checkbox" id="localModeToggle"><label for="localModeToggle">使用本地小模型（离线 / 自定义，无需 API Key）</label></div>
+        <div class="form-item"><label>模型来源</label><select id="localModelSelect">
+            <option value="builtin">内置 · SmolLM2-135M（英文，约 174 MB 已随系统内置）</option>
+            <option value="online:onnx-community/Qwen2.5-0.5B-Instruct">在线 · Qwen2.5-0.5B-Instruct（支持中文，首次联网下载）</option>
+        </select></div>
+        <div class="form-item upload-row">
+            <button type="button" class="local-upload-btn" id="uploadModelBtn">上传自定义模型…</button>
+            <input type="file" id="modelUploadInput" multiple style="display:none" accept=".json,.onnx,.txt,.model">
+            <span class="local-upload-status" id="uploadModelStatus">支持 Transformers.js 格式：config.json、tokenizer*.json、generation_config.json 与 onnx/model*.onnx。模型保存在浏览器本地数据库（IndexedDB），iOS 可用。</span>
+        </div>
+        <div class="form-hint" id="localModelStatus">内置模型已随源码包离线可用；在线模型首次需联网下载并缓存；上传模型保存在本机浏览器中。本地小模型仅支持纯文本对话，工具调用请使用云端 API。</div>
+
+        <div class="section-title">Agent 能力</div>
+        <div class="form-item"><label>终端工作区目录</label><input id="workspacePath" placeholder="/user/xxx/projects（终端命令将在此目录执行）"></div>
 
         <div class="section-title" data-i18n="model_config">模型配置</div>
         <div class="form-item config-row">
@@ -104,6 +116,12 @@
     </div>
     <input type="file" id="filePicker" style="display:none" multiple>
     <div class="attach-list" id="attachList"></div>
+    <div class="chat-tools">
+        <button type="button" class="tool-chip" id="ctxBtn">上下文</button>
+        <button type="button" class="tool-chip" id="compressBtn">压缩上下文</button>
+        <button type="button" class="tool-chip" id="retryBtn">重试</button>
+        <button type="button" class="tool-chip" id="exportBtn">导出</button>
+    </div>
     <div class="input-row">
         <textarea id="userInput" data-i18n-placeholder="input_placeholder" placeholder="输入消息… Enter发送，Shift+Enter换行"></textarea>
         <button id="sendBtn" data-i18n="send">发送</button>

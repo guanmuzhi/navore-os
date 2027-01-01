@@ -37,6 +37,9 @@ class Browser {
         this.tabIdCounter = 1;
         this.lastUrl = null;
         this.proxyToggleBtn = document.getElementById('proxy-toggle-btn');
+        this.loadProgressEl = document.getElementById('load-progress');
+        this.loadProgressFill = document.getElementById('load-progress-fill');
+        this.proxyRetryBtn = document.getElementById('proxy-retry-btn');
         // 同源代理渲染：跨域页面交给 /proxy 抓取后以「同源文档」渲染，
         // 链接拦截器才注入得进去（跨域 iframe 受同源策略限制根本无法注入）。
         this.proxyMode = localStorage.getItem('webos-browser-proxy-mode') !== 'off';
@@ -207,6 +210,7 @@ class Browser {
         // 代理页面跑在沙箱里（无 allow-same-origin），靠注入的桥接脚本上报意图
         window.addEventListener('message', (e) => this._onBridgeMessage(e));
         this.retryBtn.addEventListener('click', () => { this.hideError(); this.refresh(); });
+        if (this.proxyRetryBtn) this.proxyRetryBtn.addEventListener('click', () => { this.hideError(); const t = this.tabs[this.currentTabIndex]; if (t && t.url && t.url !== 'about:blank') this._forceProxyLoad(t.url); });
         this.openExternalBtn.addEventListener('click', () => { const currentTab = this.tabs[this.currentTabIndex]; if (currentTab && currentTab.url && currentTab.url !== 'about:blank') { this._originalWindowOpen(currentTab.url, '_blank', 'noopener,noreferrer'); } this.hideError(); });
         document.addEventListener('user-switched', (e) => { if (e.detail && e.detail.username) { this.currentUsername = e.detail.username; this._loadData(); this.renderBookmarks(); this.renderBookmarkDrawer(); this.renderHistory(); } });
         this.renderBookmarks();
@@ -244,11 +248,16 @@ class Browser {
                     this.addressInput.value = d.url;
                 }
             }
+            // DOMContentLoaded 即视为页面主体就绪：部分站点（如百度）子资源
+            // 迟迟不结束导致 load 事件延迟，进度条与状态条不能一直转圈
+            this._progressDone();
+            this.statusText.textContent = this._modeHint();
         }
     }
     _modeHint() {
         const ready = this.t('browser.ready', '就绪');
         if (this._renderMode === 'proxy') return ready + this.t('browser.mode_proxy', ' · 内部渲染');
+        if (this._renderMode === 'clientproxy') return ready + this.t('browser.mode_clientproxy', ' · 内部渲染(云端回退)');
         if (this._renderMode === 'direct') {
             return ready + (this._needFallbackHint
                 ? this.t('browser.mode_blocked', ' · 该站拒绝代理，已改用直连（新窗口链接无法拦截）')
@@ -279,11 +288,15 @@ class Browser {
         } catch (e) { return false; }
     }
     async _probeProxyStatus(url) {
-        // HEAD 不允许（服务端 405），用 GET 但只读响应头，不读 body
+        // GET 只读响应头并立刻取消 body 下载；带 8 秒超时，代理无响应时自动回退
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
         try {
-            const resp = await fetch(this._proxyUrl(url), { method: 'GET', cache: 'no-store' });
+            const resp = await fetch(this._proxyUrl(url), { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+            if (resp.body && resp.body.cancel) { try { resp.body.cancel(); } catch (_) {} }
             return resp.status;
         } catch (e) { return null; }
+        finally { clearTimeout(timer); }
     }
     _proxyUrl(url) {
         // 用 base64url 而不是 ?url=https%3A%2F%2F... ：查询串里百分号编码的 "://"
@@ -584,25 +597,28 @@ h1 span{color:#4fd1c5}
         if (this._loadCheckTimeout) { clearTimeout(this._loadCheckTimeout); this._loadCheckTimeout = null; }
         this.hideError(); this.statusText.textContent = this.t('browser.loading', '正在加载...'); this.lastUrl = url;
         this.browserFrame.removeAttribute('srcdoc');
+        this._progressStart();
         let useProxy = false;
         if (this.proxyMode && this._isProxyable(url)) { useProxy = await this._ensureProxy(); }
         if (useProxy) {
-            // 先探一下代理能不能抓到：部分站点有反爬风控（知乎、微博等），
-            // 会直接回 403 风控页。这种情况自动退回直连，别把错误页当正常页面展示。
+            // 先探一下代理能不能抓到：超时 / >=400（反爬风控、404 等）一律自动回退
             const status = await this._probeProxyStatus(url);
-            if (status && status >= 400) {
-                useProxy = false;
-                this._proxyFailedFor = url;
-            }
+            if (!status || status >= 400) { useProxy = false; this._proxyFailedFor = url; }
         }
         if (useProxy) {
             this._renderMode = 'proxy';
+            this._needFallbackHint = false;
             // 代理页面不给 allow-same-origin：它现在和 OS 同源，一旦放开，
             // 页面脚本就能顺着 parent 摸到 localStorage（AI 助手的 API Key 等）。
             // 沙箱隔离后父页面拿不到 contentDocument，改由服务端注入的桥接脚本
             // 用 postMessage 上报「开新标签 / 跳转 / 标题」。
             this.browserFrame.setAttribute('sandbox', 'allow-forms allow-scripts');
             this.browserFrame.src = this._proxyUrl(url);
+        } else if (this.proxyMode && this._isProxyable(url) && await this._loadViaClientProxy(url)) {
+            // 服务器代理不可用（如纯静态托管 GitHub Pages）：用公共 CORS 代理
+            // 抓回 HTML 后在前端补 <base> / 沙箱垫片 / 桥接脚本，再以 srcdoc 渲染
+            this._renderMode = 'clientproxy';
+            this._needFallbackHint = false;
         } else {
             if (this._isProxyable(url)) {
                 this._renderMode = 'direct';
@@ -615,12 +631,105 @@ h1 span{color:#4fd1c5}
             this.browserFrame.src = url;
         }
     }
+    /** 强制经代理（服务器代理 → 客户端代理）重新加载当前页，用于直连被 XFO 拦截后的手动回退 */
+    async _forceProxyLoad(url) {
+        this._progressStart();
+        this.statusText.textContent = this.t('browser.loading', '正在加载...');
+        const ok = (await this._ensureProxy())
+            && ((await this._probeProxyStatus(url)) || 0) < 400;
+        if (ok) {
+            this._renderMode = 'proxy';
+            this.browserFrame.setAttribute('sandbox', 'allow-forms allow-scripts');
+            this.browserFrame.removeAttribute('srcdoc');
+            this.browserFrame.src = this._proxyUrl(url);
+            return;
+        }
+        if (await this._loadViaClientProxy(url)) { this._renderMode = 'clientproxy'; return; }
+        this.showError(this.t('browser.security_policy_message', '该网站设置了安全策略，且当前没有可用的代理服务。'), url);
+        this._progressDone();
+    }
+    /* ── 顶部加载进度条 ── */
+    _progressStart() {
+        if (!this.loadProgressEl || !this.loadProgressFill) return;
+        clearTimeout(this._progressTimer);
+        this.loadProgressEl.classList.remove('done');
+        this.loadProgressEl.classList.add('active');
+        this.loadProgressFill.style.transition = 'none';
+        this.loadProgressFill.style.width = '4%';
+        requestAnimationFrame(() => {
+            this.loadProgressFill.style.transition = '';
+            this.loadProgressFill.style.width = '30%';
+            this._progressTimer = setTimeout(() => { this.loadProgressFill.style.width = '65%'; }, 600);
+            this._progressTimer = setTimeout(() => { this.loadProgressFill.style.width = '85%'; }, 2500);
+        });
+    }
+    _progressDone() {
+        if (!this.loadProgressEl || !this.loadProgressFill) return;
+        clearTimeout(this._progressTimer);
+        this.loadProgressFill.style.width = '100%';
+        this.loadProgressEl.classList.add('done');
+        this._progressTimer = setTimeout(() => { this.loadProgressEl.classList.remove('active', 'done'); this.loadProgressFill.style.width = '0%'; }, 500);
+    }
+    /* ── 客户端代理回退（纯静态托管 / 服务器代理不可用时） ── */
+    static get CLIENT_PROXY_ENDPOINTS() {
+        return [
+            u => ({ url: 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) }),
+            u => ({ url: 'https://api.allorigins.win/get?url=' + encodeURIComponent(u), jsonPath: 'contents' }),
+            u => ({ url: 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) }),
+            u => ({ url: 'https://test.cors.workers.dev/?' + u })
+        ];
+    }
+    async _loadViaClientProxy(url) {
+        for (const ep of Browser.CLIENT_PROXY_ENDPOINTS) {
+            const spec = ep(url);
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 20000);
+            try {
+                const resp = await fetch(spec.url, { signal: ctrl.signal, cache: 'no-store' });
+                if (!resp.ok) continue;
+                let body = await resp.text();
+                if (spec.jsonPath) {
+                    try { body = String((JSON.parse(body) || {})[spec.jsonPath] || ''); } catch (e) { continue; }
+                    if (!body) continue;
+                }
+                const ct = resp.headers.get('content-type') || '';
+                if (/html|text\/plain|json/i.test(ct) || /^\s*<(!doctype|html)/i.test(body)) {
+                    this.browserFrame.setAttribute('sandbox', 'allow-forms allow-scripts');
+                    this.browserFrame.removeAttribute('src');
+                    this.browserFrame.srcdoc = Browser.rewriteProxiedHtml(body, url);
+                } else {
+                    // 非文本资源：直接把代理地址交给 iframe
+                    this.browserFrame.setAttribute('sandbox', 'allow-forms allow-scripts allow-same-origin');
+                    this.browserFrame.removeAttribute('srcdoc');
+                    this.browserFrame.src = spec.url;
+                }
+                return true;
+            } catch (e) { /* 换下一个端点 */ }
+            finally { clearTimeout(timer); }
+        }
+        return false;
+    }
+    /**
+     * 前端版代理改写：注入 <base>、统一 charset、沙箱兼容垫片与桥接脚本。
+     * 与 server.py 注入的内容保持一致（垫片让被沙箱禁用的 localStorage /
+     * cookie / IndexedDB / ServiceWorker 退化为内存实现，避免页面脚本崩溃）。
+     */
+    static rewriteProxiedHtml(html, baseUrl) {
+        const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const baseTag = '<base href="' + esc(baseUrl) + '">';
+        html = html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, '');
+        const head = baseTag + Browser.SANDBOX_SHIMS + Browser.BRIDGE_SCRIPT;
+        if (/<head\b[^>]*>/i.test(html)) return html.replace(/<head\b[^>]*>/i, m => m + head);
+        if (/<html\b[^>]*>/i.test(html)) return html.replace(/<html\b[^>]*>/i, m => m + '<head>' + head + '</head>');
+        return head + html;
+    }
     goBack() { const currentTab = this.tabs[this.currentTabIndex]; if (currentTab.historyIndex > 0) { currentTab.historyIndex--; const url = currentTab.history[currentTab.historyIndex]; currentTab.url = url; this.addressInput.value = url; this.loadUrl(url); this.updateNavButtons(); } }
     goForward() { const currentTab = this.tabs[this.currentTabIndex]; if (currentTab.historyIndex < currentTab.history.length - 1) { currentTab.historyIndex++; const url = currentTab.history[currentTab.historyIndex]; currentTab.url = url; this.addressInput.value = url; this.loadUrl(url); this.updateNavButtons(); } }
     refresh() { const currentTab = this.tabs[this.currentTabIndex]; if (currentTab.history.length > 0) { const url = currentTab.history[currentTab.historyIndex]; this.loadUrl(url); } }
     onPageLoad() {
         const currentTab = this.tabs[this.currentTabIndex]; const url = currentTab ? currentTab.url : null;
         if (this._loadCheckTimeout) { clearTimeout(this._loadCheckTimeout); }
+        this._progressDone();
         this._injectLinkInterceptor();
         let pageTitle = null;
         try { if (this.browserFrame.contentDocument && this.browserFrame.contentDocument.title) { pageTitle = this.browserFrame.contentDocument.title; currentTab.title = pageTitle; this.updateTabsUI(); } } catch (e) { pageTitle = null; }
@@ -632,7 +741,7 @@ h1 span{color:#4fd1c5}
             if (blocked && url && url !== 'about:blank') { this.showError(this.t('browser.security_policy_message', '该网站设置了安全策略（X-Frame-Options / CSP frame-ancestors），禁止在嵌入式浏览器中显示。'), url); this.statusText.textContent = this.t('browser.load_failed', '加载失败'); }
             else { this.hideError(); this.statusText.textContent = this._modeHint(); }
             this.updateNavButtons();
-        }, 1500);
+        }, 2500);
         this.statusText.textContent = this.t('browser.loading', '正在加载...');
     }
     /**
@@ -725,9 +834,86 @@ h1 span{color:#4fd1c5}
             }, true);
         } catch (e) { /* 跨域页面无法注入，由沙箱兜底 */ }
     }
-    showError(message, url) { this.errorMessage.textContent = message; this.openExternalBtn.dataset.url = url || ''; this.iframeError.classList.add('show'); this.statusText.textContent = this.t('browser.load_failed', '加载失败'); }
-    hideError() { this.iframeError.classList.remove('show'); }
+    showError(message, url) { this.errorMessage.textContent = message; this.openExternalBtn.dataset.url = url || ''; this.iframeError.classList.add('show'); this.statusText.textContent = this.t('browser.load_failed', '加载失败'); }    hideError() { this.iframeError.classList.remove('show'); }
     updateNavButtons() { const currentTab = this.tabs[this.currentTabIndex]; this.backBtn.disabled = !currentTab || currentTab.historyIndex <= 0; this.forwardBtn.disabled = !currentTab || currentTab.historyIndex >= currentTab.history.length - 1; }
+
+    /* ── 客户端代理注入脚本：沙箱兼容垫片 + 桥接脚本（与 server.py 保持一致） ── */
+    static get SANDBOX_SHIMS() {
+        return `<script>
+(function () {
+    function memStore() {
+        var d = Object.create(null);
+        return { getItem: function (k) { k = String(k); return (k in d) ? d[k] : null; },
+            setItem: function (k, v) { d[String(k)] = String(v); }, removeItem: function (k) { delete d[String(k)]; },
+            clear: function () { d = Object.create(null); },
+            key: function (i) { var ks = Object.keys(d); return i < ks.length ? ks[i] : null; },
+            get length() { return Object.keys(d).length; } };
+    }
+    function tryDefine(obj, prop, v) { try { Object.defineProperty(obj, prop, { configurable: true, get: function () { return v; } }); } catch (e) {} }
+    try { window.localStorage.getItem('__wos_probe__'); } catch (e) {
+        var ls = memStore(), ss = memStore();
+        tryDefine(window, 'localStorage', ls); tryDefine(window, 'sessionStorage', ss);
+    }
+    try { document.cookie; } catch (e) {
+        var jar = Object.create(null);
+        try { Object.defineProperty(document, 'cookie', { configurable: true,
+            get: function () { return Object.keys(jar).map(function (k) { return k + '=' + jar[k]; }).join('; '); },
+            set: function (v) { var m = String(v).split(';')[0].split('='); if (m.length >= 2) jar[m[0].trim()] = m.slice(1).join('=').trim(); } }); } catch (e2) {}
+    }
+    try { !!navigator.serviceWorker; } catch (e) {}
+    if (!('serviceWorker' in navigator)) {
+        try { Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register: function () { return Promise.reject(new Error('sandbox')); }, getRegistration: function () { return Promise.resolve(undefined); }, getRegistrations: function () { return Promise.resolve([]); }, addEventListener: function () {} } }); } catch (e) {}
+    }
+    if (!window.caches) { tryDefine(window, 'caches', { open: function () { return Promise.resolve({ match: function () { return Promise.resolve(undefined); }, put: function () { return Promise.resolve(); } }); }, match: function () { return Promise.resolve(undefined); } }); }
+})();
+<\/script>`;
+    }
+    static get BRIDGE_SCRIPT() {
+        return `<script>
+(function () {
+    var P = window.parent;
+    if (!P || P === window) return;
+    function abs(h) { try { return new URL(h, document.baseURI).href; } catch (e) { return null; } }
+    function skip(h) { return !h || /^\\s*(javascript|data|mailto|tel|sms|#)/i.test(h); }
+    function send(t, u) { try { P.postMessage({ __webosBrowser: t, url: u }, '*'); } catch (e) {} }
+    function open(h) { var u = abs(h); if (u) send('open-tab', u); }
+    function anchor(n) { return n && n.closest ? n.closest('a[href], area[href]') : null; }
+    function samePageHash(u) {
+        try { var cur = new URL(location.href), next = new URL(u);
+            return next.hash && cur.origin === next.origin && cur.pathname === next.pathname && cur.search === next.search && cur.hash !== next.hash;
+        } catch (e) { return false; }
+    }
+    var orig = window.open;
+    window.open = function (u, t) { if (u && typeof u === 'string' && (t === '_blank' || !t)) { open(u); return null; } return orig.apply(window, arguments); };
+    document.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.button !== 0) return;
+        var a = anchor(e.target); if (!a) return;
+        var h = a.getAttribute('href'); if (skip(h)) return;
+        var t = (a.getAttribute('target') || '').toLowerCase();
+        if (t === '_blank' || t === '_new' || e.ctrlKey || e.metaKey || e.shiftKey) { e.preventDefault(); e.stopPropagation(); open(h); }
+        else if (!t || t === '_self') {
+            if (a.hasAttribute('download')) return;
+            var u = abs(h); if (!u || samePageHash(u)) return;
+            e.preventDefault(); e.stopPropagation(); send('navigate', u);
+        }
+    }, true);
+    document.addEventListener('submit', function (e) {
+        var f = e.target; if (!f || !f.getAttribute) return;
+        var action = f.action || location.href;
+        var method = (f.getAttribute('method') || 'get').toLowerCase();
+        if (method !== 'get') return;
+        var parts = [];
+        try { new FormData(f).forEach(function (v, k) { parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v))); }); } catch (err) {}
+        var qs = parts.join('&');
+        var url = action + (qs ? (action.indexOf('?') === -1 ? '?' : '&') + qs : '');
+        e.preventDefault(); send('navigate', abs(url) || url);
+    }, true);
+    function meta() { try { P.postMessage({ __webosBrowser: 'meta', title: document.title, url: document.baseURI }, '*'); } catch (e) {} }
+    if (document.readyState === 'complete') meta();
+    else { window.addEventListener('DOMContentLoaded', meta); window.addEventListener('load', meta); }
+})();
+<\/script>`;
+    }
 }
 document.addEventListener('click', () => { document.querySelectorAll('.bookmark-folder-dropdown').forEach(d => d.style.display = 'none'); });
 document.addEventListener('DOMContentLoaded', () => { window.browserApp = new Browser(); });

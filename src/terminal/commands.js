@@ -8,9 +8,9 @@
 //     find 字符串数组；print 字符串；statistic 整型。
 //   - 旧命令（ls/cat/mkdir/... ）通过 ALIASES 迁移到新命令，行为尽量兼容。
 
-import { parseTarget, splitCommandLine, tokenize, stripQuotes, validateName, resolvePathStr } from './parser.js?v=60';
-import { parseSelector, matchParams } from './selector.js?v=60';
-import { t as T } from './i18n.js?v=60';
+import { parseTarget, splitCommandLine, tokenize, stripQuotes, validateName, resolvePathStr } from './parser.js?v=61';
+import { parseSelector, matchParams } from './selector.js?v=61';
+import { t as T } from './i18n.js?v=61';
 
 const LANGS = ['cmn', 'eng', 'jpn'];
 

@@ -97,6 +97,7 @@
                 <button id="clear-history">清空历史</button>
             </div>
         </div>
+        <div class="load-progress" id="load-progress"><div class="load-progress-fill" id="load-progress-fill"></div></div>
         <div class="content-area" id="content-area">
             <iframe id="browser-frame" src="about:blank" sandbox="allow-forms allow-scripts allow-same-origin"></iframe>
         </div>
@@ -117,6 +118,7 @@
                 <div class="error-hint" id="error-hint">大多数主流网站（Apple、Google、GitHub 等）设置了 X-Frame-Options 或 CSP 安全策略，禁止被 iframe 嵌入。这是浏览器安全限制，纯前端无法绕过。</div>
                 <div class="error-actions">
                     <button class="error-btn" id="retry-btn">重试</button>
+                    <button class="error-btn" id="proxy-retry-btn">用内部渲染重试</button>
                     <button class="error-btn primary" id="open-external-btn">在新窗口打开</button>
                 </div>
             </div>

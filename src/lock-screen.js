@@ -1,5 +1,5 @@
-import UserManager from './user-manager.js?v=60';
-import StorageService from './storage.js?v=60';
+import UserManager from './user-manager.js?v=61';
+import StorageService from './storage.js?v=61';
 /**
  * LockScreen · v1.7
  *  - 壁纸：本地 assets/lock-wallpaper.jpg（离线可靠，不再依赖远程 Bing 接口），
@@ -504,6 +504,7 @@ class LockScreen {
 
     // ============== 渲染 ==============
     _renderInput() {
+        if (this._formLock) return;   // 内联表单（改名/删除/创建用户）打开期间禁止重渲染，避免竞态清掉表单
         if (!this.contentEl) return;
         this.contentEl.innerHTML = '';
         if (this.errorEl) this.errorEl.textContent = '';
@@ -588,8 +589,9 @@ class LockScreen {
                 : (user.password ? this.t('lock.needPassword', '需密码') : this.t('lock.noPassword', '无密码'));
             info.appendChild(status);
             row.appendChild(info);
-            // 仅为当前用户加操作按钮：重命名、删除
-            if (isCurrent) {
+            // 每个用户行都有操作按钮（重命名 / 删除该用户）：
+            // 操作内联在锁屏内完成（需要该用户密码时表单内校验），不弹对话框
+            {
                 const actions = document.createElement('div');
                 actions.className = 'lock-user-item-actions';
                 const renameBtn = document.createElement('button');
@@ -611,9 +613,8 @@ class LockScreen {
                 actions.appendChild(renameBtn);
                 actions.appendChild(deleteBtn);
                 row.appendChild(actions);
-            } else {
-                row.addEventListener('click', () => this._selectUser(user));
             }
+            row.addEventListener('click', () => this._selectUser(user));
             this.userListEl.appendChild(row);
         });
     }
@@ -633,58 +634,108 @@ class LockScreen {
     }
 
     async _promptRenameUser(oldName) {
+        // 内联表单替代对话框：不弹窗、不经过 Dialogs（未登录时也不带主题色）
         try {
-            const D = window.Dialogs;
-            const newName = D ? await D.showPrompt(this.t('lock.newUsername', '新用户名'), oldName) : prompt(this.t('lock.newUsername', '新用户名'), oldName);
-            if (!newName || newName === oldName) return;
-            if (newName.indexOf('/') !== -1 || newName.indexOf('\\') !== -1) {
-                if (D) await D.showAlert('用户名不能包含 / \\'); else alert('用户名不能包含 / \\'); return;
-            }
-            if (this.userManager.listUsers().some(u => u.username === newName)) {
-                if (D) await D.showAlert('用户已存在'); else alert('用户已存在'); return;
-            }
-            const pwd = D ? await D.showPrompt(this.t('lock.enterCurrentPassword', '输入当前密码'), '') : prompt(this.t('lock.enterCurrentPassword', '输入当前密码'));
-            if (pwd == null) return;
-            const res = this.userManager.renameUser(oldName, newName, pwd);
-            if (!res || !res.success) {
-                if (this.errorEl) this.errorEl.textContent = (res && res.message) ? res.message : this.t('lock.passwordError', '密码错误');
-                return;
-            }
-            this.userManager.reload();
-            this._renderInput();
+            if (!this.contentEl) return;
+            if (this.stage !== 'input') this._switchToInput();
+            this._formLock = true;
+            if (this.userListEl) this.userListEl.style.display = 'none';
+            if (this.createUserBtn) this.createUserBtn.style.display = 'none';
+            if (this.errorEl) this.errorEl.textContent = '';
+            const info = this.userManager.getUser(oldName) || {};
+            const needPwd = !!info.password;
+            this.contentEl.innerHTML = `
+                <div class="lock-create-form">
+                    <div class="lock-selected-hint">${this.t('lock.rename', '重命名')} · ${oldName}</div>
+                    <input class="lock-input" id="lock-rename-name" type="text" value="${oldName}" autocomplete="off" maxlength="24">
+                    ${needPwd ? `<input class="lock-input" id="lock-rename-pwd" type="password" placeholder="${this.t('lock.enterCurrentPassword', '输入该用户的密码')}">` : ''}
+                    <div class="lock-create-actions">
+                        <button class="lock-unlock-btn" id="lock-rename-ok">${this.t('lock.save', '保存')}</button>
+                        <button class="lock-cancel-btn" id="lock-rename-cancel">${this.t('lock.cancel', '取消')}</button>
+                    </div>
+                </div>`;
+            const nameEl = this.contentEl.querySelector('#lock-rename-name');
+            const pwdEl = this.contentEl.querySelector('#lock-rename-pwd');
+            setTimeout(() => nameEl && nameEl.focus(), 50);
+            const cancel = () => { this._formLock = false; this._renderInput(); };
+            this.contentEl.querySelector('#lock-rename-cancel').addEventListener('click', cancel);
+            const submit = () => {
+                const newName = (nameEl.value || '').trim();
+                if (!newName || newName === oldName) { cancel(); return; }
+                if (newName.indexOf('/') !== -1 || newName.indexOf('\\') !== -1 || newName.indexOf(' ') !== -1) {
+                    if (this.errorEl) this.errorEl.textContent = this.t('lock.usernameInvalid', '用户名不能包含 / \\ 或空格');
+                    return;
+                }
+                if (this.userManager.listUsers().some(u => u.username === newName)) {
+                    if (this.errorEl) this.errorEl.textContent = this.t('lock.userExists', '用户已存在');
+                    return;
+                }
+                const res = this.userManager.renameUser(oldName, newName, pwdEl ? pwdEl.value : null);
+                if (!res || !res.success) {
+                    if (this.errorEl) this.errorEl.textContent = (res && res.message) ? res.message : this.t('lock.passwordError', '密码错误');
+                    return;
+                }
+                this.userManager.reload();
+                this._formLock = false;
+                this._renderInput();
+            };
+            this.contentEl.querySelector('#lock-rename-ok').addEventListener('click', submit);
+            (pwdEl || nameEl).addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
         } catch (e) { console.error('rename fail:', e); }
     }
 
     async _promptDeleteUser(name) {
+        // 内联表单替代对话框：确认 + （如有）密码校验都在锁屏内完成
         try {
-            const D = window.Dialogs;
             if (this.userManager.listUsers().length <= 1) {
-                if (D) await D.showAlert('至少需要保留一个用户'); else alert('至少需要保留一个用户');
+                if (this.errorEl) this.errorEl.textContent = '至少需要保留一个用户';
                 return;
             }
-            const delMsg = this.t('lock.deleteUserConfirm', `确定要删除用户 "${name}" 吗？此操作无法撤销。`).replace('{name}', name);
-            if (!(D ? await D.showConfirm(delMsg) : confirm(delMsg))) return;
-            const pwd = D ? await D.showPrompt(this.t('lock.enterPasswordToDelete', '请输入密码以确认删除'), '') : prompt(this.t('lock.enterPasswordToDelete', '请输入密码以确认删除'));
-            if (pwd == null) return;
-            // 先校验密码
-            if (!this.userManager.verifyPassword(name, pwd)) {
-                if (this.errorEl) this.errorEl.textContent = this.t('lock.passwordError', '密码错误');
-                return;
-            }
-            const res = this.userManager.deleteUser(name);
-            if (!res || !res.success) {
-                if (this.errorEl) this.errorEl.textContent = (res && res.message) ? res.message : '删除失败';
-                return;
-            }
-            this.userManager.reload();
-            const next = this.userManager.listUsers()[0];
-            if (next) this.userManager.setCurrentUser(next.username);
-            this._renderInput();
+            if (!this.contentEl) return;
+            if (this.stage !== 'input') this._switchToInput();
+            if (this.userListEl) this.userListEl.style.display = 'none';
+            if (this.createUserBtn) this.createUserBtn.style.display = 'none';
+            if (this.errorEl) this.errorEl.textContent = '';
+            const info = this.userManager.getUser(name) || {};
+            const needPwd = !!info.password;
+            this.contentEl.innerHTML = `
+                <div class="lock-create-form">
+                    <div class="lock-selected-hint">${this.t('lock.delete', '删除用户')} · ${name}</div>
+                    <div class="lock-selected-hint">${this.t('lock.deleteUserConfirm', '确定要删除用户 "{name}" 吗？此操作无法撤销。').replace('{name}', name)}</div>
+                    ${needPwd ? `<input class="lock-input" id="lock-del-pwd" type="password" placeholder="${this.t('lock.enterPasswordToDelete', '请输入该用户的密码以确认')}">` : ''}
+                    <div class="lock-create-actions">
+                        <button class="lock-unlock-btn" id="lock-del-ok">${this.t('lock.delete', '删除')}</button>
+                        <button class="lock-cancel-btn" id="lock-del-cancel">${this.t('lock.cancel', '取消')}</button>
+                    </div>
+                </div>`;
+            const pwdEl = this.contentEl.querySelector('#lock-del-pwd');
+            if (pwdEl) setTimeout(() => pwdEl.focus(), 50);
+            const cancel = () => { this._formLock = false; this._renderInput(); };
+            this.contentEl.querySelector('#lock-del-cancel').addEventListener('click', cancel);
+            const submit = () => {
+                if (needPwd && !this.userManager.verifyPassword(name, pwdEl.value)) {
+                    if (this.errorEl) this.errorEl.textContent = this.t('lock.passwordError', '密码错误');
+                    return;
+                }
+                const res = this.userManager.deleteUser(name);
+                if (!res || !res.success) {
+                    if (this.errorEl) this.errorEl.textContent = (res && res.message) ? res.message : '删除失败';
+                    return;
+                }
+                this.userManager.reload();
+                const next = this.userManager.listUsers()[0];
+                if (next && !(this.userManager.getCurrentUser() || {}).username) this.userManager.setCurrentUser(next.username);
+                this._formLock = false;
+                this._renderInput();
+            };
+            this.contentEl.querySelector('#lock-del-ok').addEventListener('click', submit);
+            if (pwdEl) pwdEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
         } catch (e) { console.error('delete fail:', e); }
     }
 
     _promptCreateUser() {
         if (!this.contentEl) return;
+        this._formLock = true;
         if (this.stage !== 'input') this._switchToInput();
         if (this.userListEl) this.userListEl.style.display = 'none';
         if (this.createUserBtn) this.createUserBtn.style.display = 'none';
@@ -707,7 +758,7 @@ class LockScreen {
         const errEl = this.errorEl;
         setTimeout(() => nameEl && nameEl.focus(), 50);
 
-        const cancel = () => { this._renderInput(); };
+        const cancel = () => { this._formLock = false; this._renderInput(); };
         this.contentEl.querySelector('#lock-create-cancel').addEventListener('click', cancel);
 
         const submit = () => {
@@ -729,6 +780,7 @@ class LockScreen {
             }
             this.userManager.reload();
             if (this.userListEl) this.userListEl.style.display = '';
+            this._formLock = false;
             this._switchUserAndUnlock(name);
         };
         this.contentEl.querySelector('#lock-create-ok').addEventListener('click', submit);
@@ -956,6 +1008,7 @@ class LockScreen {
         this.authenticated = false;
         this._selectedUser = null;
         this._busy = false;
+        this._formLock = false;   // 重新锁屏时清除表单锁，允许正常渲染
         this._hideLoading();
         this.stage = 'clock';
         this._resetSwipeStyles();

@@ -27,6 +27,8 @@ function applyLanguage(){const strings=languagePack.strings||{};document.querySe
 window.addEventListener('language-changed',(e)=>{currentLang=(e&&e.detail&&e.detail.lang)||localStorage.getItem('webos-language')||'cmn';loadLanguage().then(()=>{applyLanguage();updateTopBar();renderConvList();});});
 const $=s=>document.querySelector(s);
 const localModeToggle=$("#localModeToggle");const localModelStatus=$("#localModelStatus");const localModelBtn=$("#localModelBtn");
+const localModelSelect=$("#localModelSelect");const uploadModelBtn=$("#uploadModelBtn");const modelUploadInput=$("#modelUploadInput");const uploadModelStatus=$("#uploadModelStatus");
+const workspacePath=$("#workspacePath");const ctxBtn=$("#ctxBtn");const compressBtn=$("#compressBtn");const retryBtn=$("#retryBtn");const exportBtn=$("#exportBtn");
 const menuBtn=$('#menuBtn');const settingBtn=$('#settingBtn');
 const drawerOverlay=$('#drawerOverlay');const drawerClose=$('#drawerClose');const convListEl=$('#convList');const newChatBtn=$('#newChatBtn');const newFolderBtn=$('#newFolderBtn');
 const settingModal=$('#settingModal');const modalClose=$('#modalClose');const saveSettingBtn=$('#saveSetting');
@@ -38,7 +40,7 @@ const toolResultModal=$('#toolResultModal');const toolResultClose=$('#toolResult
 let toolResultCancel=null;
 const chatBox=$('#chatContainer');const userInput=$('#userInput');const sendBtn=$('#sendBtn');
 const mediaBar=$('#mediaBar');const mediaBtns=[...mediaBar.querySelectorAll('.media-btn')];const attachListEl=$('#attachList');
-function makeEmptyConfig(id,name){return{id,name,baseUrl:'',apiKey:'',model:'',temp:0.7,maxCtx:5,stream:true,media:{file:false,image:false,video:false},toolCallingEnabled:true,maxToolRounds:5,autoExecuteTools:true,tools:[],note:'',systemPrompt:'',localMode:false};}
+function makeEmptyConfig(id,name){return{id,name,baseUrl:'',apiKey:'',model:'',temp:0.7,maxCtx:5,stream:true,media:{file:false,image:false,video:false},toolCallingEnabled:true,maxToolRounds:5,autoExecuteTools:true,tools:[],note:'',systemPrompt:'',localMode:false,localModel:'builtin',workspace:''};}
 // 常见 OpenAI 兼容服务预设：降低首次配置门槛，填入 Base-URL 与模型 ID（不覆盖已有 API Key）
 const MODEL_PRESETS=[
     {id:'deepseek',name:'DeepSeek',baseUrl:'https://api.deepseek.com/v1/chat/completions',model:'deepseek-chat'},
@@ -63,7 +65,7 @@ const toolHandlers={
 get_weather:async(args)=>{const city=args.city||'北京';try{const geoRes=await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(city)+'&count=1&language=zh');const geo=await geoRes.json();if(!geo.results||!geo.results.length)return JSON.stringify({error:t('city_not_found_prefix')+city});const g=geo.results[0];const wRes=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code`);const w=await wRes.json();const c=w.current;return JSON.stringify({city:g.name,country:g.country,temperature_c:c.temperature_2m,humidity:c.relative_humidity_2m,wind_kmh:c.wind_speed_10m,weather_code:c.weather_code});}catch(e){return JSON.stringify({error:t('weather_query_failed_prefix')+e.message});}},
 get_current_time:async()=>new Date().toLocaleString('zh-CN'),
 web_search:async(args)=>{const query=args.query;if(!query||!String(query).trim())return t('missing_search_keyword');const full=loadConfig();const ws=full.webSearch||{};const max=Number(ws.maxResults)||3;const timeout=Number(ws.timeout)||25000;const apiUrl=(ws.customSearchApi||'').trim();if(!apiUrl)return t('search_api_not_configured');try{const cRes=await runCustomSearch(query,max,apiUrl,timeout);if(cRes&&cRes.length){const top=cRes.slice(0,3);const lines=top.map(r=>`- [${r.title||t('no_title')}](${r.url||'#'})\n  ${(r.content||'').trim().slice(0,140)}`).join('\n\n');return fmt('web_search_results_summary',{found:cRes.length,query,top:top.length})+'\n\n'+lines;}return fmt('no_search_results',{query});}catch(e){return t('search_failed_prefix')+(e&&e.message?e.message:t('unknown_error'));}},
-run_terminal_command:async(args)=>{const command=args.command||args.cmd||'';if(!command.trim())return t('missing_command_param');try{return await new Promise((resolve)=>{const callbackId='tc_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);const handler=(e)=>{if(e.detail&&e.detail.callbackId===callbackId){window.removeEventListener('terminal-command-result',handler);resolve(e.detail.output||t('no_output'));}};window.addEventListener('terminal-command-result',handler);try{window.parent.document.dispatchEvent(new CustomEvent('run-terminal-command',{detail:{command,callbackId,target:window}}));}catch(e){resolve(t('terminal_connect_failed_prefix')+e.message);}setTimeout(()=>{window.removeEventListener('terminal-command-result',handler);resolve(t('terminal_timeout'));},30000);});}catch(e){return t('terminal_exec_failed_prefix')+e.message;}},
+run_terminal_command:async(args)=>{const command=args.command||args.cmd||'';if(!command.trim())return t('missing_command_param');try{const _full0=loadConfig();const _ws=(getActiveConfig(_full0).workspace||'').trim();const finalCmd=(_ws&&!/^cd\b/.test(command))?('cd '+_ws+' && '+command):command;return await new Promise((resolve)=>{const callbackId='tc_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);const handler=(e)=>{if(e.detail&&e.detail.callbackId===callbackId){window.removeEventListener('terminal-command-result',handler);resolve(e.detail.output||t('no_output'));}};window.addEventListener('terminal-command-result',handler);try{window.parent.document.dispatchEvent(new CustomEvent('run-terminal-command',{detail:{command:finalCmd,callbackId,target:window}}));}catch(e){resolve(t('terminal_connect_failed_prefix')+e.message);}setTimeout(()=>{window.removeEventListener('terminal-command-result',handler);resolve(t('terminal_timeout'));},30000);});}catch(e){return t('terminal_exec_failed_prefix')+e.message;}},
 vfs_list:async(args)=>{const p=String(args.path||'/').trim()||'/';try{const fs=parentVFS();if(!fs)return JSON.stringify({error:'VFS unavailable'});const node=fs.getNodeByAbsPath(p);if(!node)return JSON.stringify({error:'path not found',path:p});if(node.type!=='folder')return JSON.stringify({error:'not a folder',path:p});return JSON.stringify({path:p,items:(node.children||[]).map(c=>({name:c.name,type:c.type,size:c.type==='file'?String(c.content==null?'':c.content).length:undefined}))});}catch(e){return JSON.stringify({error:String(e.message||e)});}},
 vfs_read:async(args)=>{const p=String(args.path||'').trim();if(!p)return JSON.stringify({error:'missing path'});try{const fs=parentVFS();if(!fs)return JSON.stringify({error:'VFS unavailable'});const node=fs.getNodeByAbsPath(p);if(!node)return JSON.stringify({error:'path not found',path:p});if(node.type!=='file')return JSON.stringify({error:'not a file',path:p});const content=String(node.content==null?'':node.content);return content.length>20000?content.slice(0,20000)+'\n...[truncated]':content;}catch(e){return JSON.stringify({error:String(e.message||e)});}}
 };
@@ -71,7 +73,7 @@ async function runCustomSearch(query,max,apiUrl,timeout){const url=apiUrl.trim()
 function loadConfig(){const raw=loadData('config',null);const defaultWebSearch={enabled:true,customSearchApi:'',timeout:25000,maxResults:3};const defaultCfg={activeConfigId:'cfg_local',configs:[makeEmptyConfig('cfg_local',t('new_config_name'))],webSearch:defaultWebSearch};if(!raw)return defaultCfg;try{const parsed=typeof raw==='string'?JSON.parse(raw):raw;let cfg;if(!Array.isArray(parsed.configs)){const legacy={id:'cfg_legacy',name:t('legacy_config_name'),baseUrl:parsed.baseUrl||'',apiKey:parsed.apiKey||'',model:parsed.model||'',temp:Number(parsed.temp??0.7),maxCtx:Number(parsed.maxCtx??3),stream:parsed.stream!==false,media:{file:false,image:false,video:false,...(parsed.media||{})},toolCallingEnabled:!!parsed.toolCallingEnabled,maxToolRounds:Number(parsed.maxToolRounds||5),autoExecuteTools:parsed.autoExecuteTools!==false,tools:Array.isArray(parsed.tools)?parsed.tools:[]};cfg={activeConfigId:legacy.id,configs:[legacy],webSearch:{...defaultWebSearch,...(parsed.webSearch||{})}};}else{cfg={activeConfigId:parsed.activeConfigId||(parsed.configs[0]&&parsed.configs[0].id)||'cfg_local',configs:parsed.configs.filter(c=>!isDefaultConfig(c.id)),webSearch:{...defaultWebSearch,...(parsed.webSearch||{})}};}
 if(cfg.configs.length===0){cfg.configs=[makeEmptyConfig('cfg_local',t('new_config_name'))];cfg.activeConfigId=cfg.configs[0].id;}
 if(!cfg.configs.some(c=>c.id===cfg.activeConfigId)){cfg.activeConfigId=cfg.configs[0].id;}
-cfg.configs=cfg.configs.map(c=>{const cc={...makeEmptyConfig(c.id,c.name),...c,media:{file:false,image:false,video:false,...(c.media||{})},tools:Array.isArray(c.tools)?c.tools:[]};if(typeof cc.systemPrompt!=='string')cc.systemPrompt='';cc.localMode=!!c.localMode;return cc;});return cfg;}catch{return defaultCfg;}}
+cfg.configs=cfg.configs.map(c=>{const cc={...makeEmptyConfig(c.id,c.name),...c,media:{file:false,image:false,video:false,...(c.media||{})},tools:Array.isArray(c.tools)?c.tools:[]};if(typeof cc.systemPrompt!=='string')cc.systemPrompt='';cc.localMode=!!c.localMode;cc.localModel=typeof c.localModel==='string'?c.localModel:'builtin';cc.workspace=typeof c.workspace==='string'?c.workspace:'';return cc;});return cfg;}catch{return defaultCfg;}}
 function saveConfig(cfg){saveData('config',cfg);}
 function getActiveConfig(cfg){return cfg.configs.find(c=>c.id===cfg.activeConfigId)||cfg.configs[0];}
 function loadConversations(){const v=loadData('conversations',[]);return Array.isArray(v)?v:[];}
@@ -96,10 +98,10 @@ const DEFAULT_CONFIG_IDS=['cfg_default','cfg_glm'];
 function isDefaultConfig(id){return DEFAULT_CONFIG_IDS.includes(id);}
 function renderConfigSelect(cfg){const activeId=cfg.activeConfigId;configSelect.innerHTML='';cfg.configs.forEach(c=>{const opt=document.createElement('option');opt.value=c.id;opt.textContent=c.name;if(c.id===activeId)opt.selected=true;configSelect.appendChild(opt);});}
 function switchActiveConfig(newId){const full=loadConfig();saveFormToActiveConfig(full);full.activeConfigId=newId;saveConfig(full);const cfg=getActiveConfig(full);populateConfigForm(cfg);}
-function saveFormToActiveConfig(fullCfg){const cfg=getActiveConfig(fullCfg);if(!cfg)return;cfg.localMode=!!(localModeToggle&&localModeToggle.checked);cfg.baseUrl=baseUrlInput.value.trim();cfg.apiKey=cleanHeaderString(apiKeyInput.value);cfg.model=modelIdInput.value.trim();cfg.temp=Number(tempInput.value);cfg.maxCtx=Number(maxCtxLenInput.value);cfg.stream=streamToggle.checked;cfg.media={file:optFile.checked,image:optImage.checked,video:optVideo.checked};cfg.toolCallingEnabled=toolCallingEnabled.checked;cfg.maxToolRounds=Number(maxToolRoundsInput.value)||5;cfg.autoExecuteTools=autoExecuteTools.checked;cfg.note=configNoteInput.value.trim();cfg.systemPrompt=systemPromptInput.value;}
-function populateConfigForm(cfg){if(localModeToggle)localModeToggle.checked=!!cfg.localMode;updateLocalModeUI(!!cfg.localMode);baseUrlInput.value=cfg.baseUrl;apiKeyInput.value=cfg.apiKey;modelIdInput.value=cfg.model;tempInput.value=cfg.temp;maxCtxLenInput.value=cfg.maxCtx;streamToggle.checked=cfg.stream;optFile.checked=cfg.media.file;optImage.checked=cfg.media.image;optVideo.checked=cfg.media.video;toolCallingEnabled.checked=cfg.toolCallingEnabled;maxToolRoundsInput.value=cfg.maxToolRounds;autoExecuteTools.checked=cfg.autoExecuteTools;configNoteInput.value=cfg.note||'';systemPromptInput.value=cfg.systemPrompt||'';systemPromptInput.placeholder=buildDefaultSystemPrompt(cfg.toolCallingEnabled).slice(0,200)+'…';[configNoteInput,baseUrlInput,apiKeyInput,modelIdInput,tempInput,maxCtxLenInput,systemPromptInput].forEach(el=>{el.readOnly=false;el.style.opacity='';});streamToggle.disabled=false;optFile.disabled=false;optImage.disabled=false;optVideo.disabled=false;toolCallingEnabled.disabled=false;autoExecuteTools.disabled=false;updateConfigActionButtons(cfg.id);}
+function saveFormToActiveConfig(fullCfg){const cfg=getActiveConfig(fullCfg);if(!cfg)return;cfg.localMode=!!(localModeToggle&&localModeToggle.checked);cfg.baseUrl=baseUrlInput.value.trim();cfg.apiKey=cleanHeaderString(apiKeyInput.value);cfg.model=modelIdInput.value.trim();cfg.temp=Number(tempInput.value);cfg.maxCtx=Number(maxCtxLenInput.value);cfg.stream=streamToggle.checked;cfg.media={file:optFile.checked,image:optImage.checked,video:optVideo.checked};cfg.toolCallingEnabled=toolCallingEnabled.checked;cfg.maxToolRounds=Number(maxToolRoundsInput.value)||5;cfg.autoExecuteTools=autoExecuteTools.checked;cfg.note=configNoteInput.value.trim();cfg.systemPrompt=systemPromptInput.value;cfg.localModel=localModelSelect?localModelSelect.value:'builtin';cfg.workspace=workspacePath?workspacePath.value.trim():'';}
+function populateConfigForm(cfg){if(localModeToggle)localModeToggle.checked=!!cfg.localMode;updateLocalModeUI(!!cfg.localMode);baseUrlInput.value=cfg.baseUrl;apiKeyInput.value=cfg.apiKey;modelIdInput.value=cfg.model;tempInput.value=cfg.temp;maxCtxLenInput.value=cfg.maxCtx;streamToggle.checked=cfg.stream;optFile.checked=cfg.media.file;optImage.checked=cfg.media.image;optVideo.checked=cfg.media.video;toolCallingEnabled.checked=cfg.toolCallingEnabled;maxToolRoundsInput.value=cfg.maxToolRounds;autoExecuteTools.checked=cfg.autoExecuteTools;configNoteInput.value=cfg.note||'';systemPromptInput.value=cfg.systemPrompt||'';if(localModelSelect)localModelSelect.value=cfg.localModel||'builtin';if(workspacePath)workspacePath.value=cfg.workspace||'';refreshLocalModelOptions();systemPromptInput.placeholder=buildDefaultSystemPrompt(cfg.toolCallingEnabled).slice(0,200)+'…';[configNoteInput,baseUrlInput,apiKeyInput,modelIdInput,tempInput,maxCtxLenInput,systemPromptInput].forEach(el=>{el.readOnly=false;el.style.opacity='';});streamToggle.disabled=false;optFile.disabled=false;optImage.disabled=false;optVideo.disabled=false;toolCallingEnabled.disabled=false;autoExecuteTools.disabled=false;updateConfigActionButtons(cfg.id);}
 function updateConfigActionButtons(id){copyConfigBtn.style.display='';renameConfigBtn.style.display='';delConfigBtn.style.display='';}
-function updateTopBar(){const titleEl=document.getElementById('topConvTitle');const subEl=document.getElementById('topConfigSub');if(!titleEl||!subEl)return;const conv=getCurrentConv();const full=loadConfig();const cfg=getActiveConfig(full);titleEl.textContent=conv?conv.title:t('ai_chat');subEl.textContent=cfg?(cfg.localMode?'本地模型 · SmolLM2-135M':cfg.name):'';}
+function updateTopBar(){const titleEl=document.getElementById('topConvTitle');const subEl=document.getElementById('topConfigSub');if(!titleEl||!subEl)return;const conv=getCurrentConv();const full=loadConfig();const cfg=getActiveConfig(full);titleEl.textContent=conv?conv.title:t('ai_chat');subEl.textContent=cfg?(cfg.localMode?'本地模型 · '+String(cfg.localModel||'builtin').replace('online:','').replace('upload:','上传:'):cfg.name):'';}
 async function createNewConfig(){const full=loadConfig();const id='cfg_'+Date.now()+'_'+Math.floor(Math.random()*1000);const base=makeEmptyConfig(id,t('new_config_name'));const name=await Dlg.showPrompt(t('new_config_name_prompt'),base.name);if(!name?.trim())return;base.name=name.trim();full.configs.push(base);full.activeConfigId=id;saveConfig(full);renderConfigSelect(full);populateConfigForm(base);updateTopBar();}
 function copyActiveConfig(){const full=loadConfig();const cur=getActiveConfig(full);if(!cur){return;}const id='cfg_'+Date.now();const copy=JSON.parse(JSON.stringify(cur));copy.id=id;copy.name=cur.name+' '+t('config_copy_suffix');copy.note='';full.configs.push(copy);full.activeConfigId=id;saveConfig(full);renderConfigSelect(full);populateConfigForm(copy);}
 async function renameActiveConfig(){const full=loadConfig();const cur=getActiveConfig(full);if(!cur){return;}const name=await Dlg.showPrompt(t('rename_config_prompt'),cur.name);if(name&&name.trim()){cur.name=name.trim();saveConfig(full);renderConfigSelect(full);updateTopBar();}}
@@ -190,7 +192,7 @@ function refreshAssistantMeta(msgEl,msgObj){if(!msgEl||!msgObj)return;const old=
 function appendNote(text){const wrap=document.createElement('div');wrap.className='msg-item msg-assist';wrap.innerHTML=`<div class="msg-bubble"><div style="color:var(--text-dim);font-style:italic;border-left:2px solid var(--border-color);padding:4px 10px;font-size:13px;">${escapeHtml(text)}</div></div>`;chatBox.appendChild(wrap);scrollBottom();}
 function scrollBottom(){requestAnimationFrame(()=>chatBox.scrollTop=chatBox.scrollHeight);}
 function removeTempDoms(){chatBox.querySelectorAll('[data-temp="1"]').forEach(el=>el.remove());}
-function resetBusy(){isBusy=false;sendBtn.disabled=false;if(abortController){abortController.abort();abortController=null;}}
+function resetBusy(){isBusy=false;sendBtn.disabled=false;sendBtn.textContent=t('send','发送');_localStopRequested=false;if(abortController){abortController.abort();abortController=null;}}
 function buildApiMessages(history){const full=loadConfig();const active=getActiveConfig(full);const prompt=getEffectiveSystemPrompt(active);return [{role:'system',content:prompt}].concat(history.map(m=>{if(m.role==='tool'){return{role:'tool',tool_call_id:m.tool_call_id,name:m.name,content:m.content};}if(m.role==='assistant'){const o={role:'assistant',content:(m.content&&m.content.trim&&m.content.trim()!=='')?m.content:(m.tool_calls?null:m.content||'')};if(m.tool_calls&&m.tool_calls.length){o.tool_calls=m.tool_calls.map(tc=>({id:tc.id,type:tc.type||'function',function:{name:tc.function.name,arguments:tc.function.arguments}}));}return o;}return{role:'user',content:m.content};}));}
 function safeTruncateHistory(history,maxPair){if(!maxPair||maxPair<=0)return history;const cutoff=history.findIndex(m=>m.role==='tool'||(m.role==='assistant'&&m.tool_calls));const safeStart=cutoff===-1?0:cutoff;const allowed=maxPair*2;let toRemove=history.length-allowed;if(toRemove<=0)return history;toRemove=Math.min(toRemove,safeStart);return history.slice(toRemove);}
 function buildRequestTools(activeCfg,fullCfg){
@@ -261,7 +263,7 @@ function buildRequestTools(activeCfg,fullCfg){
     });
     return tools;
 }
-async function sendMessage(){if(isBusy)return;const fullCfg=loadConfig();const cfg=getActiveConfig(fullCfg);let conv=getCurrentConv();if(!conv){newConversation();conv=getCurrentConv();}const textRaw=userInput.value.trim();if(cfg.localMode){await sendLocalMessage(textRaw);return;}if(!cfg.apiKey){await Dlg.showAlert(t("please_enter_api_key"));openSetting();return;}let userContent;if(pendingAttachments.length>0){userContent=[];if(textRaw){userContent.push({type:"text",text:textRaw});}pendingAttachments.forEach(at=>userContent.push(at));}else{userContent=textRaw;}let workingHistory=[...conv.history];workingHistory.push({role:"user",content:userContent});workingHistory=safeTruncateHistory(workingHistory,cfg.maxCtx);conv.history=workingHistory;autoUpdateTitle(conv);saveConversations();renderConvList();userInput.value="";pendingAttachments=[];renderAttachUI();appendMessageDom({role:"user",content:userContent});resetBusy();isBusy=true;sendBtn.disabled=true;const turnStart=performance.now();const accumulatedUsage={_count:0};await processTurn(conv,0,cfg,fullCfg,{turnStart,accumulatedUsage});}
+async function sendMessage(){if(isBusy)return;const fullCfg=loadConfig();const cfg=getActiveConfig(fullCfg);let conv=getCurrentConv();if(!conv){newConversation();conv=getCurrentConv();}const textRaw=userInput.value.trim();if(cfg.localMode){await sendLocalMessage(textRaw);return;}if(!cfg.apiKey){await Dlg.showAlert(t("please_enter_api_key"));openSetting();return;}let userContent;if(pendingAttachments.length>0){userContent=[];if(textRaw){userContent.push({type:"text",text:textRaw});}pendingAttachments.forEach(at=>userContent.push(at));}else{userContent=textRaw;}let workingHistory=[...conv.history];workingHistory.push({role:"user",content:userContent});workingHistory=safeTruncateHistory(workingHistory,cfg.maxCtx);conv.history=workingHistory;autoUpdateTitle(conv);saveConversations();renderConvList();userInput.value="";pendingAttachments=[];renderAttachUI();appendMessageDom({role:"user",content:userContent});resetBusy();isBusy=true;sendBtn.textContent='停止';const turnStart=performance.now();const accumulatedUsage={_count:0};await processTurn(conv,0,cfg,fullCfg,{turnStart,accumulatedUsage});}
 async function processTurn(conv,round,cfg,fullCfg,ctx){const turnStart=(ctx&&ctx.turnStart)||performance.now();const accumulatedUsage=(ctx&&ctx.accumulatedUsage)||{_count:0};abortController=new AbortController();const apiMessages=buildApiMessages(conv.history);const apiUrl=cfg.baseUrl.trim();if(!apiUrl){await Dlg.showAlert(t("please_enter_base_url"));openSetting();resetBusy();return;}const reqBody={model:cfg.model,temperature:cfg.temp,stream:cfg.stream,messages:apiMessages};const tools=buildRequestTools(cfg,fullCfg);if(tools.length>0){reqBody.tools=tools;reqBody.tool_choice="auto";}const tempAi=appendMessageDom({role:"assistant",content:"",reasoning:""},true);const rDom=tempAi.querySelector('.reasoning-text');const tDom=tempAi.querySelector('.tool-calls');const aDom=tempAi.querySelector('.answer-text');let reasoningBuf="";let answerBuf="";let toolCalls=[];let lastUsage=null;try{const res=await fetch(apiUrl,{method:"POST",headers:{"Authorization":`Bearer ${cfg.apiKey}`,"Content-Type":"application/json"},body:JSON.stringify(reqBody),signal:abortController.signal});if(!res.ok){const errText=await res.text().catch(()=>'');throw new Error(`HTTP ${res.status} ${errText}`);}if(cfg.stream){const reader=res.body.getReader();const decoder=new TextDecoder("utf-8",{fatal:false});let buf="";while(true){const{done,value}=await reader.read();if(done)break;buf+=decoder.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();for(let line of lines){if(!line.startsWith('data: '))continue;const d=line.slice(6);if(d==="[DONE]")continue;try{const j=JSON.parse(d);if(j&&j.usage&&typeof j.usage==='object')lastUsage=j.usage;const delta=j.choices?.[0]?.delta||{};if(delta.reasoning!==undefined&&delta.reasoning!==null){reasoningBuf+=delta.reasoning;const box=rDom&&rDom.parentElement;if(box)box.style.display='';if(rDom){rDom.classList.add('open');rDom.innerHTML=md.renderInline(reasoningBuf);}}if(delta.content!==undefined){answerBuf+=delta.content;aDom.innerHTML=md.render(answerBuf);}if(delta.tool_calls){for(const tc of delta.tool_calls){const idx=tc.index;if(!toolCalls[idx])toolCalls[idx]={id:'',type:'function',function:{name:'',arguments:''}};if(tc.id)toolCalls[idx].id=tc.id;if(tc.type)toolCalls[idx].type=tc.type;if(tc.function?.name)toolCalls[idx].function.name+=tc.function.name;if(tc.function?.arguments)toolCalls[idx].function.arguments+=tc.function.arguments;}renderToolCalls(tDom,toolCalls.filter(Boolean));}scrollBottom();}catch(e){}}}toolCalls=toolCalls.filter(Boolean);}else{const json=await res.json();const msg=json.choices[0].message;answerBuf=msg.content||"";reasoningBuf=msg.reasoning||"";toolCalls=msg.tool_calls||[];if(json&&json.usage&&typeof json.usage==='object')lastUsage=json.usage;if(rDom){rDom.innerHTML=md.renderInline(reasoningBuf);if(reasoningBuf.trim()){rDom.classList.add('open');const box=rDom.parentElement;if(box)box.style.display='';const toggle=box&&box.querySelector('.reasoning-toggle');if(toggle)toggle.textContent=t('hide_reasoning');}}aDom.innerHTML=md.render(answerBuf);renderToolCalls(tDom,toolCalls);scrollBottom();}// --- 把 usage 累积到当前 turn，兼容多轮工具调用 ---
 if(lastUsage)mergeUsage(accumulatedUsage,lastUsage);// --- 合并 assistantMsg.meta：最终 assistant 消息落盘 & DOM 渲染时显示 ---
 delete tempAi.dataset.temp;const assistantMsg={role:"assistant",content:answerBuf||null,reasoning:reasoningBuf,tool_calls:toolCalls.length?toolCalls.map(tc=>({id:tc.id,type:tc.type||'function',function:{name:tc.function.name,arguments:tc.function.arguments}})):undefined,meta:{durationMs:Math.round(performance.now()-turnStart),durationRounds:round,usage:snapshotUsage(accumulatedUsage)}};conv.history.push(assistantMsg);saveConversations();refreshAssistantMeta(tempAi,assistantMsg);if(toolCalls.length>0){await executeTools(conv,toolCalls,tDom,cfg);if(round+1<cfg.maxToolRounds){await processTurn(conv,round+1,cfg,fullCfg,{turnStart,accumulatedUsage});}else{appendNote(fmt('max_tool_rounds_reached',{rounds:cfg.maxToolRounds}));resetBusy();}}else{resetBusy();}}catch(err){if(err&&err.name==='AbortError'){appendNote(t('request_aborted'));}else{await Dlg.showAlert(t('request_failed_prefix')+err.message);removeTempDoms();console.error(err);}resetBusy();}}
@@ -284,15 +286,17 @@ function snapshotUsage(acc){
 async function executeTools(conv,toolCalls,tDom,cfg){for(const tc of toolCalls){const name=tc.function.name;let args={};try{args=JSON.parse(tc.function.arguments||'{}');}catch(e){args={};}let result;const handler=toolHandlers[name];if(handler&&cfg.autoExecuteTools){try{result=await handler(args);}catch(e){result=t('execute_error_prefix')+e.message;}}else{result=await askUserToolResult(name,args);}tc.result=(typeof result==='string')?result:JSON.stringify(result);renderToolCalls(tDom,toolCalls);conv.history.push({role:"tool",tool_call_id:tc.id,name,content:tc.result});}saveConversations();}
 menuBtn.onclick=openDrawer;drawerClose.onclick=closeDrawer;drawerOverlay.onclick=e=>{if(e.target===drawerOverlay)closeDrawer();};
 settingBtn.onclick=openSetting;modalClose.onclick=closeSetting;settingModal.onclick=e=>{if(e.target===settingModal)closeSetting();};saveSettingBtn.onclick=saveSettingForm;
-newChatBtn.onclick=()=>newConversation(selectedFolderId);newFolderBtn.onclick=createFolder;sendBtn.onclick=sendMessage;
+newChatBtn.onclick=()=>newConversation(selectedFolderId);newFolderBtn.onclick=createFolder;sendBtn.onclick=()=>{if(isBusy){stopGeneration();}else{sendMessage();}};
 configSelect.onchange=e=>switchActiveConfig(e.target.value);addConfigBtn.onclick=createNewConfig;copyConfigBtn.onclick=copyActiveConfig;renameConfigBtn.onclick=renameActiveConfig;delConfigBtn.onclick=deleteActiveConfig;
 let _autoSaveTimer=null;function triggerAutoSave(){clearTimeout(_autoSaveTimer);_autoSaveTimer=setTimeout(()=>{try{const full=loadConfig();saveFormToActiveConfig(full);full.webSearch={enabled:webSearchEnabled.checked,customSearchApi:customSearchApiInput.value.trim(),timeout:Number(searxTimeoutInput.value)||25000,maxResults:3};saveConfig(full);const updated=getActiveConfig(full);syncMediaButtons(updated.media);updateTopBar();}catch(e){console.error('Auto save error:',e);}},350);}
 toolCallingEnabled.addEventListener('change',()=>{systemPromptInput.placeholder=buildDefaultSystemPrompt(toolCallingEnabled.checked).slice(0,200)+'…';triggerAutoSave();});
 [baseUrlInput,apiKeyInput,modelIdInput,tempInput,maxCtxLenInput,configNoteInput,systemPromptInput,customSearchApiInput,searxTimeoutInput].forEach(el=>{el.addEventListener('input',triggerAutoSave);el.addEventListener('change',triggerAutoSave);});
+if(workspacePath){workspacePath.addEventListener('input',triggerAutoSave);workspacePath.addEventListener('change',triggerAutoSave);}
+if(localModelSelect)localModelSelect.addEventListener('change',triggerAutoSave);
 [streamToggle,optFile,optImage,optVideo,autoExecuteTools,webSearchEnabled].forEach(el=>{el.addEventListener('change',triggerAutoSave);});
 maxToolRoundsInput.addEventListener('input',triggerAutoSave);maxToolRoundsInput.addEventListener('change',triggerAutoSave);
 toolResultModal.onclick=e=>{if(e.target===toolResultModal&&toolResultCancel)toolResultCancel();};
-function toggleLocalMode(force){const full=loadConfig();const cfg=getActiveConfig(full);cfg.localMode=(typeof force==='boolean')?force:!cfg.localMode;saveConfig(full);updateLocalModeUI(cfg.localMode);if(localModelStatus&&cfg.localMode&&!_localGen)setLocalStatus('已选择本地离线模型 SmolLM2-135M-Instruct；首次提问会加载约 174 MB 权重，优先 WebGPU，失败自动降级 WASM，离线可用。');const wl=document.getElementById('welcomeLocalBtn');if(wl){wl.classList.toggle('active',!!cfg.localMode);wl.textContent=(cfg.localMode?'✓ 已启用':'⚡')+' 网页本地小模型 · SmolLM2-135M（离线，优先 WebGPU / 自动降级 WASM）';}}
+function toggleLocalMode(force){const full=loadConfig();const cfg=getActiveConfig(full);cfg.localMode=(typeof force==='boolean')?force:!cfg.localMode;saveConfig(full);updateLocalModeUI(cfg.localMode);if(localModelStatus&&cfg.localMode&&!_localGen)setLocalStatus('已启用本地小模型：优先 WebGPU，失败自动降级 WASM；首次提问会加载所选模型权重。');const wl=document.getElementById('welcomeLocalBtn');if(wl){wl.classList.toggle('active',!!cfg.localMode);wl.textContent=(cfg.localMode?'✓ 已启用':'⚡')+' 本地小模型（优先 WebGPU / 自动降级 WASM / 支持上传自定义模型）';}}
 if(localModelBtn)localModelBtn.onclick=()=>toggleLocalMode();
 if(localModeToggle)localModeToggle.addEventListener('change',()=>toggleLocalMode(localModeToggle.checked));
 userInput.addEventListener('keydown',e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage();}});
@@ -308,37 +312,175 @@ document.addEventListener('click',(e)=>{const a=e.target&&e.target.closest?e.tar
 const LOCAL_MODEL_PATH = './models/smollm2-135m';
 const LOCAL_LIB_PATH = './lib/transformers/transformers.min.js';
 const LOCAL_WASM_PATH = './lib/transformers/';
-let _tfLib = null, _localGen = null, _localLoading = null, _localDevice = 'wasm';
+/* 在线模型库：首次需联网下载（Transformers.js 自动用 Cache API 缓存，之后离线可用） */
+const ONLINE_MODELS = {
+    'online:onnx-community/Qwen2.5-0.5B-Instruct': { id: 'onnx-community/Qwen2.5-0.5B-Instruct', label: 'Qwen2.5-0.5B-Instruct（支持中文）', dtype: 'q4' },
+    'online:HuggingFaceTB/SmolLM2-360M-Instruct': { id: 'HuggingFaceTB/SmolLM2-360M-Instruct', label: 'SmolLM2-360M-Instruct（英文）', dtype: 'q4' }
+};
+let _tfLib = null, _localGen = null, _localLoading = null, _localDevice = 'wasm', _localModelLabel = 'SmolLM2-135M-Instruct', _localStopRequested = false;
+function stopGeneration(){ _localStopRequested = true; if (abortController) { try { abortController.abort(); } catch(e){} } setLocalStatus && setLocalStatus(''); }
+/* ── 上传自定义模型：保存在浏览器 IndexedDB（iOS 可用），加载时经 blob URL 提供 ── */
+let _modelDbPromise = null;
+function modelDb() {
+    if (!_modelDbPromise) {
+        _modelDbPromise = new Promise((resolve, reject) => {
+            const req = indexedDB.open('agent-models', 1);
+            req.onupgradeneeded = () => { req.result.createObjectStore('files'); };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+    }
+    return _modelDbPromise;
+}
+function idbTx(store, mode, fn) {
+    return modelDb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(store, mode);
+        const st = tx.objectStore(store);
+        const out = fn(st);
+        tx.oncomplete = () => resolve(out && out.result !== undefined ? out.result : out);
+        tx.onerror = () => reject(tx.error);
+    }));
+}
+async function idbPut(modelName, relPath, blob) {
+    return idbTx('files', 'readwrite', st => st.put(blob, modelName + '/' + relPath));
+}
+async function idbListModels() {
+    const keys = await idbTx('files', 'readonly', st => st.getAllKeys());
+    const names = new Set();
+    (keys || []).forEach(k => { const i = String(k).indexOf('/'); if (i > 0) names.add(String(k).slice(0, i)); });
+    return [...names];
+}
+async function idbGetModelFiles(modelName) {
+    const keys = await idbTx('files', 'readonly', st => st.getAllKeys());
+    const out = [];
+    for (const k of (keys || [])) {
+        const ks = String(k);
+        if (!ks.startsWith(modelName + '/')) continue;
+        const blob = await idbTx('files', 'readonly', st => st.get(ks));
+        out.push({ path: ks.slice(modelName.length + 1), blob });
+    }
+    return out;
+}
+function isMobileIOS() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function refreshLocalModelOptions() {
+    if (!localModelSelect) return;
+    const cur = localModelSelect.value || 'builtin';
+    localModelSelect.querySelectorAll('option[data-upload]').forEach(o => o.remove());
+    return idbListModels().then(names => {
+        names.forEach(n => {
+            const opt = document.createElement('option');
+            opt.value = 'upload:' + n;
+            opt.textContent = '本地上传 · ' + n;
+            opt.setAttribute('data-upload', '1');
+            localModelSelect.appendChild(opt);
+        });
+        if ([...localModelSelect.options].some(o => o.value === cur)) localModelSelect.value = cur;
+    }).catch(() => {});
+}
+function setUploadStatus(msg, busy) {
+    if (uploadModelStatus) uploadModelStatus.textContent = msg;
+    if (uploadModelBtn) uploadModelBtn.classList.toggle('active', !!busy);
+}
+if (uploadModelBtn && modelUploadInput) {
+    uploadModelBtn.onclick = () => modelUploadInput.click();
+    modelUploadInput.onchange = async () => {
+        const files = [...(modelUploadInput.files || [])];
+        if (!files.length) return;
+        let modelName = '';
+        for (const f of files) {
+            const rel = f.webkitRelativePath || f.name;
+            if (!modelName) {
+                const seg = rel.split('/');
+                modelName = seg.length > 1 ? seg[0] : ('custom-' + Date.now().toString(36));
+            }
+            // 只保留模型必需文件，onnx 子目录结构原样保存
+            if (!/\.(json|onnx|txt|model)$/i.test(f.name)) continue;
+            setUploadStatus(`正在保存 ${rel}（${(f.size / 1048576).toFixed(1)} MB）…`, true);
+            try { await idbPut(modelName, rel.includes('/') ? rel.slice(rel.indexOf('/') + 1) : f.name, f); }
+            catch (e) { setUploadStatus('保存失败：' + (e && e.message ? e.message : e) + '（iOS 请确认存储空间充足）'); return; }
+        }
+        await refreshLocalModelOptions();
+        if (localModelSelect) localModelSelect.value = 'upload:' + modelName;
+        const full = loadConfig(); const cfg = getActiveConfig(full);
+        cfg.localModel = 'upload:' + modelName; saveConfig(full);
+        setUploadStatus(`模型「${modelName}」已保存（${files.length} 个文件）。开启「本地小模型」即可使用。`, false);
+        modelUploadInput.value = '';
+    };
+}
+if (localModelSelect) {
+    localModelSelect.addEventListener('change', () => {
+        const full = loadConfig(); const cfg = getActiveConfig(full);
+        cfg.localModel = localModelSelect.value; saveConfig(full);
+        if (_localGen) { _localGen = null; _localLoading = null; setLocalStatus('模型已切换，下次对话时加载新模型。'); }
+    });
+}
+refreshLocalModelOptions();
 function setLocalStatus(msg) { if (localModelStatus) localModelStatus.textContent = msg; }
 function updateLocalModeUI(on) {
     if (localModelBtn) localModelBtn.classList.toggle('active', !!on);
     if (localModeToggle) localModeToggle.checked = !!on;
-    if (localModelStatus && _localGen) setLocalStatus(`本地模型已就绪（${_localDevice === 'webgpu' ? 'WebGPU 加速' : 'WASM CPU'} · SmolLM2-135M-Instruct q4）`);
-    if (localModelBtn) localModelBtn.title = _localGen ? `本地模型已就绪 · ${_localDevice === 'webgpu' ? 'WebGPU 加速' : 'WASM CPU'}（点击关闭）` : '切换网页本地离线小模型（SmolLM2-135M · 优先 WebGPU，自动降级 WASM）';
+    if (localModelStatus && _localGen) setLocalStatus(`本地模型已就绪（${_localDevice === 'webgpu' ? 'WebGPU 加速' : 'WASM CPU'} · ${_localModelLabel}）`);
+    if (localModelBtn) localModelBtn.title = _localGen ? `本地模型已就绪 · ${_localDevice === 'webgpu' ? 'WebGPU 加速' : 'WASM CPU'}（点击关闭）` : '切换本地小模型（优先 WebGPU，自动降级 WASM）';
     updateTopBar();
 }
 async function loadLocalGenerator(onProgress) {
     if (_localGen) return _localGen;
     if (_localLoading) return _localLoading;
     _localLoading = (async () => {
-        setLocalStatus('正在加载本地推理引擎与 SmolLM2-135M 权重…');
+        const full = loadConfig(); const cfg = getActiveConfig(full);
+        const src = cfg.localModel || 'builtin';
+        setLocalStatus('正在加载本地推理引擎…');
         if (!_tfLib) _tfLib = await import(LOCAL_LIB_PATH);
         const env = _tfLib.env;
-        env.allowRemoteModels = false;
-        env.allowLocalModels = true;
-        env.useBrowserCache = true; // 缓存 182 MB 权重，避免每次打开重复下载
+        env.useBrowserCache = true; // 在线模型与引擎缓存，避免重复下载
         env.backends.onnx.wasm.wasmPaths = new URL(LOCAL_WASM_PATH, document.baseURI).href;
         env.backends.onnx.wasm.numThreads = 1;
+        let modelPath = LOCAL_MODEL_PATH, dtype = 'q4', modelLabel = 'SmolLM2-135M-Instruct q4';
+        let restoreFetch = null;
+        if (src && src.startsWith('upload:')) {
+            // 用户上传的模型：从 IndexedDB 读出文件，经 blob URL 喂给 Transformers.js
+            const name = src.slice(7);
+            const files = await idbGetModelFiles(name);
+            if (!files.length) { const err = new Error('上传的模型不存在或已被清除，请重新上传'); err.unsupported = true; throw err; }
+            modelLabel = name;
+            const map = new Map(files.map(f => [f.path, URL.createObjectURL(f.blob)]));
+            const prefix = 'wos-model://' + name + '/';
+            const origFetch = window.fetch.bind(window);
+            window.fetch = function (input, init) {
+                try {
+                    const u = typeof input === 'string' ? input : (input && input.url) || '';
+                    if (u.startsWith(prefix)) {
+                        const rel = decodeURIComponent(u.slice(prefix.length).split('?')[0]);
+                        const hit = map.get(rel);
+                        if (hit) return origFetch(hit, init);
+                    }
+                } catch (e) {}
+                return origFetch(input, init);
+            };
+            restoreFetch = () => { window.fetch = origFetch; map.forEach(u => URL.revokeObjectURL(u)); };
+            env.allowRemoteModels = false;
+            env.allowLocalModels = true;
+            modelPath = prefix;
+        } else if (src && src.startsWith('online:')) {
+            const info = ONLINE_MODELS[src] || { id: src.slice(7), dtype: 'q4' };
+            modelPath = info.id; dtype = info.dtype || 'q4'; modelLabel = info.id + ' ' + dtype;
+            env.allowRemoteModels = true;   // 首次联网下载，之后走浏览器缓存
+            env.allowLocalModels = false;
+        } else {
+            env.allowRemoteModels = false;
+            env.allowLocalModels = true;
+        }
         const failures = [];
         const tryDevice = async (device, label) => {
             setLocalStatus(label);
-            const gen = await _tfLib.pipeline('text-generation', LOCAL_MODEL_PATH, {
-                dtype: 'q4', device,
+            const gen = await _tfLib.pipeline('text-generation', modelPath, {
+                dtype, device,
                 progress_callback: (p) => { if (onProgress) onProgress(p); }
             });
             _localDevice = device;
             _localGen = gen;
-            setLocalStatus(`本地模型已就绪（${device === 'webgpu' ? 'WebGPU 加速' : 'WASM CPU'} · SmolLM2-135M-Instruct q4）`);
+            _localModelLabel = modelLabel;
+            setLocalStatus(`本地模型已就绪（${device === 'webgpu' ? 'WebGPU 加速' : 'WASM CPU'} · ${modelLabel}）`);
             return gen;
         };
         // 回退路线：优先 WebGPU → 失败自动降级 WASM → 均失败明确提示不支持
@@ -346,16 +488,20 @@ async function loadLocalGenerator(onProgress) {
         try { webgpuAvailable = !!(navigator.gpu && await navigator.gpu.requestAdapter()); }
         catch (e) { failures.push('WebGPU 检测: ' + (e && e.message ? e.message : e)); }
         if (webgpuAvailable) {
-            try { return await tryDevice('webgpu', '正在优先尝试 WebGPU 加速加载本地模型…'); }
+            try { const g = await tryDevice('webgpu', '正在优先尝试 WebGPU 加速加载本地模型…'); if (restoreFetch) restoreFetch(); return g; }
             catch (e) { failures.push('WebGPU: ' + (e && e.message ? e.message : e)); console.warn('WebGPU 本地模型失败，自动降级 WASM:', e); }
         }
         try {
-            return await tryDevice('wasm', webgpuAvailable ? 'WebGPU 不可用，正在自动降级到 WASM CPU…' : '正在以 WASM CPU 加载本地模型…');
+            const g = await tryDevice('wasm', webgpuAvailable ? 'WebGPU 不可用，正在自动降级到 WASM CPU…' : '正在以 WASM CPU 加载本地模型…');
+            if (restoreFetch) restoreFetch();
+            return g;
         } catch (e) {
+            if (restoreFetch) restoreFetch();
             failures.push('WASM: ' + (e && e.message ? e.message : e));
             console.error('本地模型加载失败:', e);
             _localDevice = 'unsupported';
-            setLocalStatus('当前浏览器不支持本地小模型运行：WebGPU 与 WASM 均加载失败，请更换现代浏览器或改用云端 API。');
+            const hint = isMobileIOS() ? '（iOS 设备内存有限，建议改用上传的 q4 量化小模型或在线 q4 模型）' : '';
+            setLocalStatus('当前环境不支持本地小模型运行：WebGPU 与 WASM 均加载失败' + hint + '，可上传自定义模型或改用云端 API。');
             const err = new Error('当前浏览器不支持本地小模型运行（需要 WebGPU 或 WebAssembly SIMD）。' + failures.join('；'));
             err.unsupported = true;
             throw err;
@@ -395,7 +541,7 @@ async function sendLocalMessage(textRaw) {
     autoUpdateTitle(conv); saveConversations(); renderConvList();
     userInput.value = ''; pendingAttachments = []; renderAttachUI();
     appendMessageDom({ role: 'user', content: textRaw });
-    resetBusy(); isBusy = true; sendBtn.disabled = true;
+    resetBusy(); isBusy = true; sendBtn.textContent = '停止';
     const t0 = performance.now();
     const tempAi = appendMessageDom({ role: 'assistant', content: '', reasoning: '' }, true);
     const aDom = tempAi.querySelector('.answer-text');
@@ -420,6 +566,7 @@ async function sendLocalMessage(textRaw) {
         const streamer = new _tfLib.TextStreamer(gen.tokenizer, {
             skip_prompt: true, skip_special_tokens: true,
             callback_function: (txt) => {
+                if (_localStopRequested) throw new Error('__wos_stop__');
                 if (!txt) return;
                 buf += txt;
                 aDom.innerHTML = md.render(buf);
@@ -427,7 +574,7 @@ async function sendLocalMessage(textRaw) {
             }
         });
         await gen(prompt, {
-            max_new_tokens: 96, do_sample: false,
+            max_new_tokens: 256, do_sample: false,
             repetition_penalty: 1.15, streamer
         });
         buf = buf.trim();
@@ -440,7 +587,14 @@ async function sendLocalMessage(textRaw) {
         refreshAssistantMeta(tempAi, assistantMsg);
     } catch (err) {
         if (progressEl) progressEl.remove();
-        if (err && err.unsupported) {
+        if (err && String(err.message || err).includes('__wos_stop__')) {
+            // 用户手动停止：保留已生成的部分内容
+            const partial = aDom.textContent.trim();
+            delete tempAi.dataset.temp;
+            conv.history.push({ role: 'assistant', content: partial || '（已停止生成）', reasoning: '', meta: { stopped: true } });
+            saveConversations(); refreshAssistantMeta(tempAi, conv.history[conv.history.length - 1]);
+            appendNote('已停止生成');
+        } else if (err && err.unsupported) {
             toggleLocalMode(false);
             if (Dlg && Dlg.showAlert) Dlg.showAlert('当前浏览器不支持本地小模型运行（WebGPU 与 WASM 均加载失败），已切回云端 API 配置。');
         } else {
@@ -449,6 +603,127 @@ async function sendLocalMessage(textRaw) {
         removeTempDoms(); console.error(err);
     } finally { resetBusy(); }
 }
+
+
+/* ══════════════════════════════════════════════════════════════
+   Agent 能力：上下文查看 / 压缩 / 重试 / 导出
+   ══════════════════════════════════════════════════════════════ */
+function msgTextOf(m) {
+    if (!m) return '';
+    if (typeof m.content === 'string') return m.content;
+    if (Array.isArray(m.content)) return (m.content.find(p => p.type === 'text') || {}).text || '';
+    return m.content == null ? '' : String(m.content);
+}
+function estTokens(text) {
+    const s = String(text || '');
+    const cjk = (s.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+    const rest = s.length - cjk;
+    return Math.round(cjk * 1.0 + rest / 4);
+}
+function showContextModal() {
+    const conv = getCurrentConv();
+    const hist = (conv && conv.history) || [];
+    const overlay = document.createElement('div'); overlay.className = 'ctx-modal-overlay';
+    const modal = document.createElement('div'); modal.className = 'ctx-modal';
+    modal.innerHTML = '<h3>当前上下文（' + hist.length + ' 条消息）</h3>';
+    const list = document.createElement('div'); list.className = 'ctx-list';
+    if (!hist.length) list.innerHTML = '<div class="ctx-row">（空）</div>';
+    hist.forEach(m => {
+        const row = document.createElement('div'); row.className = 'ctx-row';
+        const txt = msgTextOf(m) || (m.tool_calls ? '[工具调用] ' + m.tool_calls.map(tc => tc.function && tc.function.name).join(', ') : '');
+        const name = m.role === 'user' ? '用户' : m.role === 'assistant' ? 'AI' : m.role === 'system' ? '系统' : '工具';
+        const meta = document.createElement('span'); meta.className = 'ctx-meta';
+        meta.textContent = '≈' + estTokens(txt) + ' tok';
+        row.innerHTML = '<b>' + name + '</b>';
+        row.appendChild(meta);
+        const body = document.createElement('div'); body.textContent = txt.slice(0, 800) || '（空）';
+        row.appendChild(body);
+        list.appendChild(row);
+    });
+    modal.appendChild(list);
+    const foot = document.createElement('div'); foot.className = 'ctx-foot';
+    const total = hist.reduce((a, m) => a + estTokens(msgTextOf(m)), 0);
+    const info = document.createElement('span'); info.textContent = '估算合计 ≈' + total + ' tokens（粗略估算，仅供参考）';
+    const btn = document.createElement('button'); btn.className = 'btn-save'; btn.textContent = '关闭';
+    btn.onclick = () => overlay.remove();
+    foot.appendChild(info); foot.appendChild(btn); modal.appendChild(foot);
+    overlay.appendChild(modal); document.body.appendChild(overlay);
+    overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+}
+async function compressContext() {
+    const conv = getCurrentConv();
+    if (!conv || conv.history.length < 6) { appendNote('对话较短，无需压缩'); return; }
+    const full = loadConfig(); const cfg = getActiveConfig(full);
+    const keep = conv.history.slice(-2);
+    const old = conv.history.slice(0, -2);
+    let summary = '';
+    if (!cfg.localMode && cfg.apiKey && cfg.baseUrl) {
+        try {
+            const res = await fetch(cfg.baseUrl.trim(), {
+                method: 'POST',
+                headers: { 'Authorization': 'Bearer ' + cfg.apiKey, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ model: cfg.model, stream: false, temperature: 0.2, messages: [
+                    { role: 'system', content: '你是对话摘要器。把对话压缩成要点式摘要，保留关键事实、决定与未完成事项，不超过 200 字。' },
+                    { role: 'user', content: old.map(m => (m.role === 'user' ? '用户: ' : m.role === 'assistant' ? 'AI: ' : '') + msgTextOf(m)).join('\n').slice(0, 12000) }
+                ] })
+            });
+            if (res.ok) { const j = await res.json(); summary = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '').trim(); }
+        } catch (e) { console.warn('压缩请求失败', e); }
+    }
+    if (!summary) {
+        // 无云端可用时的兜底：保留每条消息的首行要点
+        summary = old.map(m => (m.role === 'user' ? '- 用户: ' : '- AI: ') + msgTextOf(m).split('\n')[0].slice(0, 60)).join('\n');
+    }
+    conv.history = [{ role: 'user', content: '[早期对话摘要]\n' + summary }, ...keep];
+    saveConversations(); renderChat(conv.history); appendNote('已压缩上下文：' + old.length + ' 条旧消息折叠为摘要');
+}
+async function retryLast() {
+    if (isBusy) return;
+    const conv = getCurrentConv();
+    if (!conv || !conv.history.length) return;
+    const last = conv.history[conv.history.length - 1];
+    if (last.role !== 'assistant') { appendNote('最后一条不是 AI 回复，无法重试'); return; }
+    conv.history.pop();
+    const prev = conv.history[conv.history.length - 1];
+    if (prev && prev.role === 'user' && typeof prev.content === 'string') {
+        conv.history.pop();
+        saveConversations(); renderChat(conv.history);
+        userInput.value = prev.content;
+        sendMessage();
+    } else if (prev && prev.role === 'user') {
+        // 多模态消息：直接重发历史（内容保留在历史里）
+        conv.history.pop();
+        saveConversations(); renderChat(conv.history);
+        userInput.value = msgTextOf(prev) || '请重新回答';
+        sendMessage();
+    } else {
+        saveConversations(); renderChat(conv.history);
+        userInput.value = '请重新回答上一个问题';
+        sendMessage();
+    }
+}
+async function exportConv() {
+    const conv = getCurrentConv() || { title: t('ai_chat') || '对话', history: [] };
+    const lines = ['# ' + (conv.title || '对话导出'), ''];
+    (conv.history || []).forEach(m => {
+        const name = m.role === 'user' ? '## 用户' : m.role === 'assistant' ? '## AI' : '## ' + m.role;
+        lines.push(name, '', msgTextOf(m), '');
+    });
+    const md = lines.join('\n');
+    const fs = parentFS();
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const safeTitle = String(conv.title || '对话').replace(/[\/\\:*?"<>|]/g, '_').slice(0, 30);
+    const path = '/user/' + parentUsername() + '/对话导出/' + safeTitle + '-' + stamp + '.md';
+    if (fs) {
+        try { fs.createPath('/user/' + parentUsername() + '/对话导出'); fs.writeFile(path, md); appendNote('已导出到 VFS：' + path); return; } catch (e) {}
+    }
+    try { await navigator.clipboard.writeText(md); appendNote('已复制对话 Markdown 到剪贴板'); }
+    catch (e) { appendNote('导出失败：' + (e && e.message ? e.message : e)); }
+}
+if (ctxBtn) ctxBtn.onclick = showContextModal;
+if (compressBtn) compressBtn.onclick = () => { if (!isBusy) compressContext(); };
+if (retryBtn) retryBtn.onclick = retryLast;
+if (exportBtn) exportBtn.onclick = exportConv;
 
 async function bootstrap(){await loadLanguage();applyLanguage();folders=loadFolders();conversations=loadConversations();renderConvList();if(conversations.length>0){switchConversation(conversations[0].id);}else{renderChat([]);}const full=loadConfig();const cfg=getActiveConfig(full);syncMediaButtons(cfg.media);updateTopBar();}
 bootstrap();

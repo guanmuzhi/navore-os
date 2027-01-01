@@ -38,6 +38,7 @@ body {
     background: var(--bg-dark);
     border-radius: 8px;
     overflow: hidden;
+    position: relative;
 }
 .toolbar {
     display: flex;
@@ -451,7 +452,7 @@ body {
 .iframe-error {
     display: none;
     position: absolute;
-    top: 0;
+    top: 49px; /* 不遮挡工具栏：加载失败后仍可输入新网址 / 点重试 */
     left: 0;
     right: 0;
     bottom: 0;
@@ -523,3 +524,24 @@ body {
     background: var(--accent-hover, #2980b9);
     border-color: var(--accent-hover, #2980b9);
 }
+/* ── 顶部加载进度条 ── */
+.load-progress {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    z-index: 50;
+    pointer-events: none;
+    background: transparent;
+    opacity: 0;
+    transition: opacity .25s ease;
+}
+.load-progress.active { opacity: 1; }
+.load-progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent-color, #3498db), var(--accent-hover, #2980b9));
+    border-radius: 0 3px 3px 0;
+    transition: width .35s cubic-bezier(.25,.75,.4,1), opacity .3s ease;
+    box-shadow: 0 0 6px color-mix(in srgb, var(--accent-color, #3498db) 60%, transparent);
+}
+.load-progress.done .load-progress-fill { opacity: 0; }

@@ -1,4 +1,4 @@
-import StorageService from './storage.js?v=60';
+import StorageService from './storage.js?v=61';
 const CURRENT_USER_KEY = 'web-terminal-os-current-user';
 /* 相对于本文件（src/user-manager.js）解析：img.src 按文档 base 解析，两套基准不一致 */
 const DEFAULT_AVATAR_URL = new URL('../apps/icons/user-avatar.svg', import.meta.url).href;
@@ -123,6 +123,12 @@ class UserManager {
         this.users.splice(index, 1);
         this.save();
         this.deleteUserDir(username);
+        // 若删除的是当前登录用户，把当前身份落到剩余的第一个用户上，
+        // 避免 CURRENT_USER_KEY 指向不存在的用户导致 getCurrentUser() 为空
+        if (this.getCurrentUser()?.username === username || !localStorage.getItem(CURRENT_USER_KEY)) {
+            const next = this.users[0];
+            if (next) this.setCurrentUser(next.username);
+        }
         return { success: true, message: `用户 "${username}" 删除成功` };
     }
     deleteUserDir(username) {
@@ -152,10 +158,15 @@ class UserManager {
         if (user.password && password !== user.password) {
             return { success: false, message: '密码错误' };
         }
+        // 必须在改动 username 之前判断「是否当前用户」：
+        // 旧实现先改 user.username 再比较，getCurrentUser() 永远匹配不上，
+        // 导致重命名当前用户后 CURRENT_USER_KEY 指向不存在的名字，
+        // getCurrentUser() 返回空 → 锁屏/桌面渲染异常、无法切换用户。
+        const isCurrentUser = this.getCurrentUser()?.username === oldUsername;
         user.username = newUsername;
         this.save();
         this.renameUserDir(oldUsername, newUsername);
-        if (this.getCurrentUser()?.username === oldUsername) {
+        if (isCurrentUser) {
             this.setCurrentUser(newUsername);
         }
         return { success: true, message: `用户 "${oldUsername}" 已重命名为 "${newUsername}"` };

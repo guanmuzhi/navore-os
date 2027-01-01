@@ -173,6 +173,64 @@ def _inject_base_tag(content, base_url):
 # 所以父页面拿不到 contentDocument，只能靠这段脚本自己上报：
 #   open-tab / navigate / meta，父页面监听 message 事件处理。
 # 有了它，链接拦截不再依赖同源，跨域页面照样能在内部浏览器开新标签。
+# 沙箱兼容垫片：代理页面跑在没有 allow-same-origin 的沙箱里，localStorage /
+# document.cookie / IndexedDB / ServiceWorker 等一访问就抛 SecurityError，
+# 大量网站的启动脚本因此直接崩溃、整页变白。这里在页面自身脚本之前垫上
+# 内存版实现，让页面至少能正常渲染和交互。
+SANDBOX_SHIMS = """
+<script>
+(function () {
+    function memStore() {
+        var d = Object.create(null);
+        return {
+            k: 0,
+            getItem: function (k) { k = String(k); return (k in d) ? d[k] : null; },
+            setItem: function (k, v) { d[String(k)] = String(v); },
+            removeItem: function (k) { delete d[String(k)]; },
+            clear: function () { d = Object.create(null); },
+            key: function (i) { var ks = Object.keys(d); return i < ks.length ? ks[i] : null; },
+            get length() { return Object.keys(d).length; }
+        };
+    }
+    function tryDefine(obj, prop, factory) {
+        try {
+            var v = factory();
+            if (v !== undefined) Object.defineProperty(obj, prop, { configurable: true, get: function () { return v; } });
+        } catch (e) {}
+    }
+    try {
+        window.localStorage.getItem('__wos_probe__');
+    } catch (e) {
+        var ls = memStore(), ss = memStore();
+        tryDefine(window, 'localStorage', function () { return ls; });
+        tryDefine(window, 'sessionStorage', function () { return ss; });
+    }
+    try { document.cookie; } catch (e) {
+        var jar = Object.create(null);
+        try {
+            Object.defineProperty(document, 'cookie', {
+                configurable: true,
+                get: function () { return Object.keys(jar).map(function (k) { return k + '=' + jar[k]; }).join('; '); },
+                set: function (v) { var m = String(v).split(';')[0].split('='); if (m.length >= 2) jar[m[0].trim()] = m.slice(1).join('=').trim(); }
+            });
+        } catch (e2) {}
+    }
+    try { window.indexedDB.open('__wos_probe__'); } catch (e) {}
+    if (!(window.indexedDB && window.indexedDB.open)) {
+        tryDefine(window, 'indexedDB', function () {
+            return { open: function () { var r = {}; setTimeout(function () { if (r.onerror) r.onerror({ type: 'error' }); if (r.onupgradeneeded) r.onupgradeneeded({}); }, 0); return r; }, deleteDatabase: function () { return {}; } };
+        });
+    }
+    try { !!navigator.serviceWorker; } catch (e) {}
+    if (!('serviceWorker' in navigator)) {
+        try { Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register: function () { return Promise.reject(new Error('sandbox')); }, getRegistration: function () { return Promise.resolve(undefined); }, getRegistrations: function () { return Promise.resolve([]); }, addEventListener: function () {} } }); } catch (e) {}
+    }
+    try { !!window.caches; } catch (e) {}
+    if (!window.caches) { tryDefine(window, 'caches', function () { return { open: function () { return Promise.resolve({ match: function () { return Promise.resolve(undefined); }, put: function () { return Promise.resolve(); } }); }, match: function () { return Promise.resolve(undefined); } }; }); }
+})();
+</script>
+""".strip().encode('utf-8')
+
 BRIDGE_SCRIPT = """
 <script>
 (function () {
@@ -249,17 +307,19 @@ BRIDGE_SCRIPT = """
 
 
 def _inject_bridge(content):
-    """把桥接脚本塞进 <head>，同时去掉页面自带的 CSP meta（否则内联脚本会被拦）。"""
+    """把沙箱垫片 + 桥接脚本塞进 <head> 最前面（先于页面自身脚本执行），
+    同时去掉页面自带的 CSP meta（否则内联脚本会被拦）。"""
     import re
     text = re.sub(rb'<meta\b[^>]*http-equiv\s*=\s*["\']?content-security-policy[^>]*>',
                   b'', content, flags=re.I)
+    head_block = SANDBOX_SHIMS + BRIDGE_SCRIPT
     match = re.search(rb'<head\b[^>]*>', text, re.I)
     if match:
-        return text[:match.end()] + BRIDGE_SCRIPT + text[match.end():]
+        return text[:match.end()] + head_block + text[match.end():]
     match = re.search(rb'<html\b[^>]*>', text, re.I)
     if match:
-        return text[:match.end()] + b'<head>' + BRIDGE_SCRIPT + b'</head>' + text[match.end():]
-    return BRIDGE_SCRIPT + text
+        return text[:match.end()] + b'<head>' + head_block + b'</head>' + text[match.end():]
+    return head_block + text
 
 
 class WebOSHandler(http.server.SimpleHTTPRequestHandler):
